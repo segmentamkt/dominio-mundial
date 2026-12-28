@@ -34,7 +34,7 @@ function targets(){if(!state||sel==null||!mine())return new Set();if(state.phase
 // Territorios desde donde se puede atacar o mover: los demás se oscurecen, como en el original.
 function usable(){const s=state,o=new Set();if(mine()&&(s.phase==='attack'||s.phase==='fortify'))s.owner.forEach((p,i)=>{if(p===s.turn&&s.troops[i]>1&&T[i].adj.some(j=>s.phase==='attack'?!E.ally(s,s.owner[j],p):s.owner[j]===p))o.add(i)});return o}
 const DEAL=3400,hidden=i=>deal&&deal.rank[i]*DEAL/E.N>Date.now()-deal.t;
-function startDeal(){const o=T.map((_,i)=>i).sort(()=>Math.random()-.5),rank=[];o.forEach((i,k)=>rank[i]=k);deal={t:Date.now(),rank};setTimeout(()=>{deal=null;dirty=true;if(state)refresh()},DEAL+250)}
+function startDeal(){const o=T.map((_,i)=>i).sort(()=>Math.random()-.5),rank=[];o.forEach((i,k)=>rank[i]=k);deal={t:Date.now(),rank};Sound.play('reparto');setTimeout(()=>{deal=null;dirty=true;if(state)refresh()},DEAL+250)}
 function render(){requestAnimationFrame(render);if(deal)dirty=true;if(!dirty||anim)return;dirty=false;
  const r=cv.width/VW,z=cam.z,tg=targets(),dim=!!state&&mine()&&!deal&&(state.phase==='attack'||state.phase==='fortify'),lit=dim&&sel==null?usable():tg,W=MAP.W,top=MAP.top,H=MAP.bot-top;
  cx.setTransform(r,0,0,r,0,0);cx.fillStyle='#bda26a';cx.fillRect(0,0,VW,VH);
@@ -83,7 +83,7 @@ const mine=()=>state&&state.phase!=='over'&&!cur().bot&&!gate&&(mode==='local'||
 function send(a){if(!mine())return;if(mode==='client')return Net.send(hostPeer,{t:'act',a});const e=E.apply(state,state.turn,a);if(e)return toast(e);changed()}
 let deadline=0,turnKey='';
 function clockCheck(){if(!state||mode==='client')return;const k=`${state.turn}/${state.round}/${state.phase==='setup'}`;if(k!==turnKey){turnKey=k;deadline=Date.now()+state.clock*1000+(deal?DEAL:0);if(mode==='local'&&!cur().bot&&humans()>1&&state.phase!=='over'){gate=true;deal?setTimeout(()=>state&&gate&&passPhone(),DEAL):passPhone()}}}
-setInterval(()=>{if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot){const x=gate?'':Math.max(0,Math.min(state.clock,Math.ceil((deadline-Date.now())/1000)))+' s';if(e.textContent!==x)e.textContent=x}if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
+setInterval(()=>{if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot){const x=gate?'':Math.max(0,Math.min(state.clock,Math.ceil((deadline-Date.now())/1000)))+' s';if(e.textContent!==x){e.textContent=x;const n=parseInt(x);if(n<=10&&n>0&&mine()&&!anim)Sound.play('reloj')}}if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
 function passPhone(){modal('gate',h('h2',{},`Turno de ${cur().name}`),h('p',{},'Pásale el celular. El tiempo empieza al tocar el botón.'),btn('Empezar turno',()=>{gate=false;deadline=Date.now()+state.clock*1000;closeModal();refresh()},'main'))}
 // Ritmo del original: espera, giran los dados, pelean y quedan unos segundos para parar o retirarse.
 const T_FIRST=1900,T_SPIN=560,T_FIRE=420,T_FALL=480,T_NEXT=1750,T_ROLL=T_SPIN+T_FIRE+T_FALL;
@@ -100,12 +100,13 @@ let prev={turn:-1,phase:'',v:-1},stage='';
 function refresh(){const l=state.last,fresh=state.v!==prev.v;if(fresh&&l?.type==='battle'&&prev.v>=0&&!boring(l)){prev.v=state.v;return roll(l)}if(!anim)settle(fresh)}
 function settle(fresh){const l=state.last;
  if(state.turn!==prev.turn||state.phase!==prev.phase&&state.phase!=='battle'){sel=dst=null;placing=null}
+ if(fresh&&l&&prev.v>=0){const k={place:'colocar',trade:'cartas',fortify:'mover',occupy:'mover',retreat:'retirada'}[l.type];if(k)Sound.play(k,90);if(l.type==='attack'&&state.battle&&!boring(state.battle))Sound.play('ataque')}
  if(fresh&&l?.type==='trade'&&!mine())toast(`${state.players[l.p].name} cambió cartas por ${l.n} tropas`);
  if(state.phase==='over'&&prev.phase!=='over')setTimeout(()=>state&&winner(),l?.type==='battle'?1500:300);
  prev={turn:state.turn,phase:state.phase,v:state.v};
  if(sel!=null&&mine()&&state.owner[sel]!==state.turn)sel=null;if(dst!=null&&!targets().has(dst))dst=null;if(placing!=null&&(!mine()||!state.pool||state.owner[placing]!==state.turn))placing=null;
  // Anuncios grandes al cambiar de etapa.
- if(mine()&&!deal){const ph=['battle','occupy'].includes(state.phase)?'attack':state.phase,k=`${state.turn}/${state.round}/${ph}`;if(k!==stage){stage=k;const n=cur().name;
+ if(mine()&&!deal){const ph=['battle','occupy'].includes(state.phase)?'attack':state.phase,k=`${state.turn}/${state.round}/${ph}`;if(k!==stage){stage=k;const n=cur().name;if(ph==='setup'||ph==='reinforce')Sound.play('turno');else if(state.phase==='attack')Sound.play('marcha');
   ({setup:()=>banner(n,`Tienes ${state.pool} tropas nuevas`),reinforce:()=>banner(n,`Tienes ${state.pool} tropas para colocar`),attack:()=>state.phase==='attack'&&banner(n,'comienza a atacar'),fortify:()=>banner(n,'Moviliza tus tropas para fortificar')})[ph]?.()}}
  drawPlates();drawPanel();drawBattle();drawMover();dirty=true}
 let bq=[],bt=null;
@@ -156,13 +157,13 @@ const PIPS={1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
 const die=(n,c,a=0)=>h('span',{class:'die',style:`background:${c[0]};transform:rotate(${a}deg)`,role:'img','aria-label':'Dado '+n},...Array.from({length:9},(_,i)=>h('u',{style:PIPS[n].includes(i)?`background:${c[1]}`:''})));
 // Una tirada completa: giran, el ganador de cada pareja salta al centro, disparan y caen las bajas.
 function roll(l){clearTimeout(autoTimer);clearTimeout(warTimer);clearInterval(spinT);anim=true;const R=n=>1+Math.floor(Math.random()*n);
- war={p:l.p,q:l.q,from:l.from,to:l.to,A:l.A,D:l.D,nA:l.ta+l.la,nD:l.td+l.ld,step:'spin'};
+ war={p:l.p,q:l.q,from:l.from,to:l.to,A:l.A,D:l.D,nA:l.ta+l.la,nD:l.td+l.ld,step:'spin'};Sound.play('dados');
  const spin=()=>{war.fa=l.A.map(()=>[R(6),R(90)-45]);war.fd=l.D.map(()=>[R(6),R(90)-45]);drawDice()};spin();drawBattle();spinT=setInterval(spin,80);
- warTimer=setTimeout(()=>{clearInterval(spinT);war.step='fire';drawBattle();warTimer=setTimeout(()=>{Object.assign(war,{step:'fall',nA:l.ta,nD:l.td,la:l.la,ld:l.ld});drawBattle();
+ warTimer=setTimeout(()=>{clearInterval(spinT);war.step='fire';drawBattle();Sound.play('golpe');Sound.play(Math.max(war.nA,war.nD)>=10?'canon':'disparo');warTimer=setTimeout(()=>{Object.assign(war,{step:'fall',nA:l.ta,nD:l.td,la:l.la,ld:l.ld});drawBattle();Sound.play('caida');
   warTimer=setTimeout(()=>{if(!l.end){anim=false;war.step='wait';return settle(true)}war.step='end';drawBattle();warTimer=setTimeout(()=>{anim=false;war=null;ended(l);settle(true)},500)},T_FALL)},T_FIRE)},T_SPIN)}
 function ended(l){const S=state.players,hum=i=>mode==='local'?!S[i].bot:i===me,to=T[l.to].n;
- if(l.won){if(hum(l.q))banner('Te han conquistado',to);else if(hum(l.p)&&state.phase!=='occupy')banner('Territorio conquistado',to);if(l.out)banner(S[l.p].name,`eliminó a ${S[l.q].name}`)}
- else if(hum(l.p)||hum(l.q))banner(`${T[l.from].n} no tiene tropas para atacar ${to}`,'')}
+ if(l.won){Sound.play(hum(l.q)&&!(mode==='local'&&hum(l.p))?'perdida':'conquista');if(hum(l.q))banner('Te han conquistado',to);else if(hum(l.p)&&state.phase!=='occupy')banner('Territorio conquistado',to);if(l.out)banner(S[l.p].name,`eliminó a ${S[l.q].name}`)}
+ else if(Sound.play('retirada'),hum(l.p)||hum(l.q))banner(`${T[l.from].n} no tiene tropas para atacar ${to}`,'')}
 // Casillas de dados: atacante a la izquierda, bola o ganador en el centro, defensor a la derecha.
 function drawDice(){const D=$('#dice');if(!D||!war)return;const a=col(war.p),d=col(war.q),w=war,hole=(...k)=>h('span',{class:'hole'},...k),ball=()=>h('span',{class:'orb'});
  if(!w.A.length)return D.replaceChildren(h('div',{class:'extra'}),h('div',{class:'line'},hole(die(3,a,-8)),hole(ball()),hole(die(4,d,8))),h('div',{class:'extra'}));
@@ -196,8 +197,10 @@ function playerInfo(i){const p=state.players[i],n=Array.isArray(p.cards)?p.cards
   mode!=='client'&&p.alive&&!(mode==='host'&&i===0)&&state.phase!=='over'?btn(p.bot?'Devolver a una persona':'Que juegue la máquina',()=>{p.bot=!p.bot;turnKey='';gate=false;closeModal();changed()}):null)}
 function continents(){const s=state;modal('cont',h('h2',{},'Continentes'),h('p',{},'Quien tiene un continente completo recibe tropas extra al empezar su turno.'),h('table',{},h('tr',{},h('th',{},'Continente'),h('th',{},'Va ganando'),h('th',{},'Bonus')),E.CONT.map(k=>{const L=E.byCont[k],c=s.players.map((_,p)=>L.filter(i=>s.owner[i]===p).length),m=Math.max(...c);return h('tr',{},h('td',{},MAP.continents[k].name),h('td',{},`${s.players[c.indexOf(m)].name} ${m}/${L.length}`),h('td',{},'+'+MAP.continents[k].bonus))})))}
 function rules(){modal('rules',h('h2',{},'¿Cómo jugar?'),h('ul',{},...[['Inicio','los territorios se reparten al azar. Con 2, 3 o 4 jugadores recibes 40, 35 o 30 tropas y colocas las que sobran.'],['Colocación','recibes 1 tropa por cada 3 territorios (mínimo 3), más el bonus de tus continentes y el cambio de cartas.'],['Ataque','toca un territorio tuyo con dos tropas o más y luego un vecino enemigo. Los dados se tiran solos; con «Parar auto-ataque» eliges atacar con 3, 2 o 1 dados.'],['Dados','se compara el mayor de cada uno y luego el segundo. El que gana pasa al centro y el otro pierde una tropa; el empate lo gana quien defiende.'],['Conquista','decides cuántas tropas pasan al territorio, mínimo una.'],['Fortificación','mueve tropas una sola vez entre territorios tuyos conectados.'],['Cartas','una por turno si conquistaste algo. Los cambios dan 4, 6, 8, 10, 15, 20 y así hasta 60 tropas. Con cinco cartas es obligatorio.'],['Final','gana quien elimine a todos o tenga más territorios al acabarse los turnos.']].map(([a,b])=>h('li',{},h('b',{},a+': '),b))))}
-function winner(){const r=E.ranking(state),w=state.winner.map(p=>state.players[p].name);modal('win',h('h2',{},!w.length?'Empate':w.length>1?`Ganaron ${w.join(' y ')}`:`Ganó ${w[0]}`),h('table',{},h('tr',{},h('th',{},'Jugador'),h('th',{},'Territorios'),h('th',{},'Tropas')),r.map(g=>h('tr',{},h('td',{},g.ps.map(p=>state.players[p].name).join(' y ')),h('td',{},g.n),h('td',{},g.a)))),btn('Volver al inicio',leave,'main'))}
-$('#menuBtn').onclick=()=>modal('menu',h('h2',{},'Partida'),btn('Continentes',continents),btn('Ver tablero completo',()=>{cam.z=0;cam.x=MAP.W/2;cam.y=(MAP.top+MAP.bot)/2;clampCam();closeModal()}),btn('¿Cómo jugar?',rules),btn(mode==='client'?'Salir de la partida':'Guardar y salir',leave,'red'));
+function winner(){if($('#modal').dataset.k!=='win')Sound.play('victoria',3000);const r=E.ranking(state),w=state.winner.map(p=>state.players[p].name);modal('win',h('h2',{},!w.length?'Empate':w.length>1?`Ganaron ${w.join(' y ')}`:`Ganó ${w[0]}`),h('table',{},h('tr',{},h('th',{},'Jugador'),h('th',{},'Territorios'),h('th',{},'Tropas')),r.map(g=>h('tr',{},h('td',{},g.ps.map(p=>state.players[p].name).join(' y ')),h('td',{},g.n),h('td',{},g.a)))),btn('Volver al inicio',leave,'main'))}
+const soundBtn=()=>{const t=()=>Sound.on?'Quitar sonido':'Activar sonido',b=btn(t(),()=>{Sound.toggle();b.textContent=t()});return b};
+addEventListener('click',e=>{if(e.target.closest?.('button'))Sound.play('boton')},true);
+$('#menuBtn').onclick=()=>modal('menu',h('h2',{},'Partida'),btn('Continentes',continents),btn('Ver tablero completo',()=>{cam.z=0;cam.x=MAP.W/2;cam.y=(MAP.top+MAP.bot)/2;clampCam();closeModal()}),btn('¿Cómo jugar?',rules),soundBtn(),btn(mode==='client'?'Salir de la partida':'Guardar y salir',leave,'red'));
 function leave(){scanning=false;clearTimeout(botTimer);clearShow();if(mode==='host')Net.bye(Object.keys(peers));else if(mode==='client')Net.post({cmd:'stop'});mode=null;state=null;lobby=null;hostPeer=null;peers={};sel=dst=null;gate=false;turnKey='';prev={turn:-1,phase:'',v:-1};closeModal();$('#side').hidden=true;fit();home()}
 
 /* ---------- Pantallas de inicio ---------- */
