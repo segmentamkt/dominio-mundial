@@ -37,6 +37,12 @@ final class GameController: UIViewController, WKScriptMessageHandler {
     }
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let s = m.body as? String, let o = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return }
+        if o["cmd"] as? String == "invite", let text = o["text"] as? String {
+            let s = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+            s.popoverPresentationController?.sourceView = view
+            s.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+            present(s, animated: true); return
+        }
         bt.command(o)
     }
 }

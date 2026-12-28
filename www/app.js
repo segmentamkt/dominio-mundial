@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s);
 const COLORS=[['#d8382c','#fff','#e98f84'],['#e9cf1d','#241c00','#ecdf83'],['#3f9f3a','#fff','#9acb8d'],['#2f74c9','#fff','#90b6e2'],['#8b45b5','#fff','#c39fd8'],['#ece8dd','#241c00','#fbf9f2']];
+const WEB='https://dominio-mundial.vercel.app/';
 const APK='https://github.com/segmentamkt/dominio-mundial/releases/latest/download/Dominio.apk';
 const TYPES=['Infantería','Caballería','Artillería','Comodín'],SAVE='partida3';
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
@@ -226,7 +227,7 @@ if(isWeb&&navigator.serviceWorker?.controller){let done=false;navigator.serviceW
 if(isWeb&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(installed()&&!store.get('offline')){store.set('offline',1);toast('Listo para jugar sin internet')}}).catch(e=>console.warn('sin modo offline',e));
 function home(){const s=store.get(SAVE);show(h('h1',{},'Dominio Mundial'),h('p',{},'Estrategia, tropas y dados: conquista el mundo.'),
  s&&btn(s.mode==='host'?'Continuar partida Bluetooth':'Continuar partida',()=>{mode=s.mode;state=s.state;me=0;if(mode==='host'){lobby={seats:s.seats||[],started:true};Net.post({cmd:'host',name:clean(state.players[0].name)})}play()},'main'),
- Net.kind!=='none'&&btn('Crear partida por Bluetooth',hostSetup,s?'':'main'),Net.kind!=='none'&&btn('Unirme por Bluetooth',joinSetup),btn('Jugar en este celular',localSetup,Net.kind==='none'&&!s?'main':''),installBtn(),Net.kind==='none'&&!/iPhone|iPad|iPod/.test(navigator.userAgent)&&btn('Descargar para Android con Bluetooth',()=>{location.href=APK}),btn('¿Cómo jugar?',rules,'plain'))}
+ Net.kind!=='none'&&btn('Crear partida por Bluetooth',hostSetup,s?'':'main'),Net.kind!=='none'&&btn('Unirme por Bluetooth',()=>joinSetup()),btn('Jugar en este celular',localSetup,Net.kind==='none'&&!s?'main':''),installBtn(),Net.kind==='none'&&!/iPhone|iPad|iPod/.test(navigator.userAgent)&&btn('Descargar para Android con Bluetooth',()=>{location.href=APK}),btn('¿Cómo jugar?',rules,'plain'))}
 function localSetup(){let ps=[{name:store.get('name','Jugador 1'),bot:false},{name:'Máquina 1',bot:true},{name:'Máquina 2',bot:true}];
  const paint=()=>{ps.length=Math.min(ps.length,maxP());show(h('h2',{},'Opciones de mesa'),...ps.map((p,i)=>h('div',{class:'p-row'},dot(i),h('input',{type:'text',value:p.name,maxLength:14,'aria-label':'Nombre',oninput:e=>p.name=e.target.value}),h('select',{'aria-label':'Tipo',onchange:e=>p.bot=e.target.value==='1'},h('option',{value:'0',selected:!p.bot},'Persona'),h('option',{value:'1',selected:p.bot},'Máquina')),btn('×',()=>{ps.splice(i,1);paint()},'plain',{disabled:ps.length<3,'aria-label':'Quitar jugador'}))),
   ps.length<maxP()&&btn('Agregar jugador',()=>{ps.push({name:'Jugador '+(ps.length+1),bot:false});paint()}),...table(ps.length,paint),btn('Empezar',()=>{mode='local';me=0;state=Engines[opts.map].create(ps.map((p,i)=>({name:clean(p.name,'Jugador '+(i+1)),bot:p.bot,color:i})),opts);play()},'main'),back())};paint()}
@@ -235,15 +236,36 @@ const takeName=()=>{const n=clean($('#name').value);store.set('name',n);return n
 const noBt=()=>Net.kind==='simulado'&&h('p',{class:'bad'},'Estás en el navegador: la conexión es simulada entre pestañas. El Bluetooth funciona en la app.');
 function hostSetup(){show(h('h2',{},'Crear partida por Bluetooth'),nameField(),noBt(),btn('Abrir partida',()=>{const n=takeName();mode='host';me=0;lobby={seats:[{id:myId,name:n}],bots:0,started:false};Net.post({cmd:'host',name:n});drawLobby()},'main'),back())}
 function drawLobby(){if(!lobby||lobby.started)return;const host=mode==='host';if(host)lobby.bots=Math.max(0,Math.min(lobby.bots,maxP()-lobby.seats.length));const n=lobby.seats.length+lobby.bots;
- show(h('h2',{},host?'Esperando jugadores':'Estás en la partida'),h('p',{},host?`Los demás abren la app y tocan «Unirme por Bluetooth». Máximo ${maxP()} en este mapa.`:'Empieza cuando quien la creó lo decida.'),
+ show(h('h2',{},host?'Esperando jugadores':'Estás en la partida'),h('p',{},host?`Los demás abren la app y tocan «Unirme por Bluetooth». Máximo ${maxP()} en este mapa.`:'Empieza cuando quien la creó lo decida.'),host&&btn('Invitar jugadores',inviteModal,'green'),
  ...lobby.seats.map((s,i)=>h('div',{class:'row'},dot(i),s.name)),...Array.from({length:lobby.bots},(_,i)=>h('div',{class:'row'},dot(lobby.seats.length+i),`Máquina ${i+1}`)),
  host&&h('div',{class:'row'},btn('Agregar máquina',()=>{lobby.bots++;sendLobby()},'grow',{disabled:n>=maxP()}),btn('Quitar máquina',()=>{lobby.bots--;sendLobby()},'grow',{disabled:!lobby.bots})),
  ...(host?table(n,sendLobby):[]),host&&btn('Empezar',()=>{lobby.started=true;state=Engines[opts.map].create([...lobby.seats.map((s,i)=>({name:s.name,color:i})),...Array.from({length:lobby.bots},(_,i)=>({name:'Máquina '+(i+1),bot:true,color:lobby.seats.length+i}))],opts);play()},'main',{disabled:n<2||n>maxP()}),back())}
 
-function joinSetup(){show(h('h2',{},'Unirme por Bluetooth'),nameField(),noBt(),btn('Buscar partidas',()=>{takeName();search()},'main'),back())}
+/* ---------- Invitaciones ---------- */
+// Código QR de WEB+'#invita', ya calculado: cada número es una fila de 31 cuadros.
+const QR='0 3fad3efe 20a6b882 2e8de4ba 2eb3d8ba 2e9bc4ba 209a9e82 3faaaafe 2cf200 2dc8f896 374487e2 38fb0b8c 19692622 158df018 1435f48e 3de92c4e 234cc644 6af2f74 1333ca5c 26c2fac8 d5491a8 15debff8 302e3e 3fae86b4 20a7ca30 2e9613ee 2eafd672 2ea0aa4a 2081e2b4 3fa4cf04 0'.split(' ').map(x=>parseInt(x,16));
+function qrCode(){const n=QR.length,c=h('canvas',{class:'qr',width:n+4,height:n+4,role:'img','aria-label':'Código QR de la invitación'}),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,n+4,n+4);x.fillStyle='#000';QR.forEach((v,r)=>{for(let i=0;i<n;i++)if(v>>>(n-1-i)&1)x.fillRect(i+2,r+2,1,1)});return c}
+async function invite(){const text=`Te invito a jugar Dominio Mundial conmigo. Abre este enlace en tu Android y acerca el celular: ${WEB}#invita=${encodeURIComponent(lobby.seats[0].name)}`;
+ if(Net.kind==='bluetooth')return Net.post({cmd:'invite',text});try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);toast('Invitación copiada')}}catch(e){if(e.name!=='AbortError')toast('No se pudo compartir')}}
+function inviteModal(){modal('invite',h('h2',{},'Invitar jugadores'),h('p',{},'Muestra este código o envía el enlace. Con él instalan el juego y entran a tu partida.'),qrCode(),btn('Enviar enlace',invite,'main'),
+ window.AndroidBT&&btn('Pasar el juego sin internet',()=>Net.post({cmd:'app'})),window.AndroidBT&&h('p',{},'Para otro Android sin datos: elige Quick Share, acepta en el otro celular e instala.'),h('p',{},'Deben estar cerca y entrar antes de que toques «Empezar».'))}
+// Página que ve el invitado al abrir el enlace en el navegador.
+function invitePage(de){const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),droid=/Android/.test(navigator.userAgent),out=()=>{history.replaceState(null,'',location.pathname);home()};
+ show(h('h1',{},'Dominio Mundial'),h('h2',{},de?`${de} te invitó a jugar`:'Te invitaron a jugar'),...(droid?[h('p',{},'1. Descarga el juego, ábrelo y permite la instalación.'),btn('Descargar el juego',()=>{location.href=APK},'main'),h('p',{},'2. Cuando esté instalado, vuelve aquí y entra a la partida. Se juega por Bluetooth, así que acércate.'),
+  btn('Ya lo tengo: entrar',()=>{location.href=`intent://unirme/${encodeURIComponent(de)}#Intent;scheme=dominio;package=com.dominio.mundial;S.browser_fallback_url=${encodeURIComponent(APK)};end`},'green')]:
+  [h('p',{},ios?'En iPhone todavía no se puede entrar por Bluetooth. Pueden jugar juntos en un solo celular, pasándolo por turnos.':'Abre este enlace en un celular Android para entrar a la partida.'),btn('Jugar en este celular',localSetup,'main')]),btn('Ir al inicio',out,'plain'))}
+let invitedBy=null;
+// El juego ya instalado se abrió desde una invitación.
+window.invited=de=>{if(state||lobby)return toast('Sal de la partida actual para aceptar la invitación');if(mode)leave();closeModal();joinSetup(de?clean(de):'')};
+function start(){let m=null;try{m=decodeURIComponent(location.hash).match(/^#(invita|unirme)(?:=(.*))?$/)}catch{}if(!m)return home();if(m[1]==='unirme'&&!isWeb){history.replaceState(null,'',location.href.split('#')[0]);return invited(m[2]||'')}if(m[1]==='invita'&&isWeb)return invitePage(m[2]?clean(m[2]):'');home()}
+addEventListener('hashchange',()=>{if(isWeb&&!state&&!lobby&&!mode)start()});
+const joinHost=(id,n)=>{scanning=false;invitedBy=null;show(h('h2',{},'Conectando'),h('p',{},`Entrando a la partida de ${n}.`),back());Net.post({cmd:'connect',id})};
+const sameHost=n=>invitedBy&&n!=='alguien cerca'&&(n===invitedBy||n.length>3&&invitedBy.startsWith(n));
+
+function joinSetup(de=null){invitedBy=de;show(h('h2',{},de?`${de} te invitó a jugar`:'Unirme por Bluetooth'),nameField(),noBt(),btn('Buscar partidas',()=>{takeName();search()},'main'),back())}
 let scanning=false;
 function search(){mode='client';scanning=true;found={};hostPeer=null;Net.post({cmd:'scan'});drawFound()}
-function drawFound(){const l=Object.entries(found);show(h('h2',{},'Partidas cercanas'),h('p',{},l.length?'Toca una para entrar.':'Buscando. Acerca los celulares y revisa que el Bluetooth esté encendido.'),...l.map(([id,n])=>btn(`Partida de ${n}`,()=>{scanning=false;show(h('h2',{},'Conectando'),h('p',{},`Entrando a la partida de ${n}.`),back());Net.post({cmd:'connect',id})})),back())}
+function drawFound(){const inv=Object.entries(found).find(([,n])=>sameHost(n));if(inv)return joinHost(...inv);const l=Object.entries(found);show(h('h2',{},'Partidas cercanas'),h('p',{},l.length?'Toca una para entrar.':'Buscando. Acerca los celulares y revisa que el Bluetooth esté encendido.'),...l.map(([id,n])=>btn(`Partida de ${n}`,()=>joinHost(id,n))),back())}
 
 /* ---------- Mensajes entre celulares ---------- */
 function sendLobby(){const m={t:'lobby',seats:lobby.seats.map(s=>({name:s.name})),bots:lobby.bots};Object.keys(peers).forEach(p=>Net.send(p,m));drawLobby()}
@@ -269,4 +291,4 @@ Net.on=e=>{
   if(m.t==='state'){if(MAPS[m.s?.map]?.terr.length!==m.s?.owner?.length){leave();return toast('Los celulares tienen versiones distintas del juego. Instalen todos la más nueva.')}const first=!state;state=m.s;me=m.me;deadline=Date.now()+(+m.left||0);if(lobby)lobby.started=true;first?play():refresh()}}};
 // Botón «atrás» de Android: true si la app ya lo atendió.
 window.onBack=()=>{if(!$('#modal').hidden){if(!gate)closeModal();return true}if(state){$('#menuBtn').click();return true}if(mode||!$('#screen h1')){leave();return true}return false};
-addEventListener('resize',()=>{resize();if(state)drawBattle()});document.documentElement.style.setProperty('--tex',`url(${Art.rough(256,[203,176,122],58,3).toDataURL()})`);setMap('paises');resize();home();render();
+addEventListener('resize',()=>{resize();if(state)drawBattle()});document.documentElement.style.setProperty('--tex',`url(${Art.rough(256,[203,176,122],58,3).toDataURL()})`);setMap('paises');resize();start();render();

@@ -43,7 +43,17 @@ try:
         adb(d, 'logcat', '-c'); adb(d, 'shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
     for d in (A, B): wait(d, 'Dominio Mundial', 120); shot(d, '1-inicio')
     wait(A, 'Crear partida por Bluetooth', tap=True); wait(A, 'Abrir partida', tap=True); wait(A, 'Esperando jugadores')
-    wait(B, 'Unirme por Bluetooth', tap=True); wait(B, 'Buscar partidas', tap=True); wait(B, 'Partida de', 90, tap=True)
+    wait(A, 'Invitar jugadores', tap=True); wait(A, 'Enviar enlace'); shot(A, '2-invitar')
+    for boton, n in (('Enviar enlace', '2-enlace'), ('Pasar el juego sin internet', '2-app')):
+        wait(A, boton, tap=True); time.sleep(5); shot(A, n)
+        foco = [l for l in adb(A, 'shell', 'dumpsys', 'window').splitlines() if 'mCurrentFocus' in l]; print(boton, foco)
+        if not any('hooser' in l or 'esolver' in l for l in foco): raise RuntimeError(f'no se abrió compartir: {boton}')
+        adb(A, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
+    wait(A, 'Cerrar', tap=True); wait(A, 'Esperando jugadores')
+    # el invitado abre el enlace: con el juego abierto y con el juego cerrado
+    link = lambda: adb(B, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-c', 'android.intent.category.BROWSABLE', '-d', 'dominio://unirme/Jugador')
+    link(); wait(B, 'Jugador te invitó a jugar', 60); adb(B, 'shell', 'am', 'force-stop', PKG); time.sleep(2)
+    link(); wait(B, 'Jugador te invitó a jugar', 90); shot(B, '2-invitado'); wait(B, 'Buscar partidas', tap=True)
     wait(B, 'Estás en la partida', 60); shot(A, '2-sala'); shot(B, '2-sala')
     for _ in range(3): adb(A, 'shell', 'input', 'swipe', '500', '1700', '500', '500', '300')
     end = time.time() + 40

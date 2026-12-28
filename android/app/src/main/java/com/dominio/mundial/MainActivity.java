@@ -3,7 +3,10 @@ package com.dominio.mundial;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -33,7 +36,28 @@ public class MainActivity extends Activity {
             }
         }, "AndroidBT");
         setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
+        String from = b == null ? invitedBy(getIntent()) : null;
+        web.loadUrl("file:///android_asset/index.html" + (from == null ? "" : "#unirme=" + Uri.encode(from)));
+    }
+
+    // Enlace de invitación: dominio://unirme/Nombre
+    private static String invitedBy(Intent i) {
+        Uri u = i == null || !Intent.ACTION_VIEW.equals(i.getAction()) ? null : i.getData();
+        if (u == null) return null;
+        String n = u.getLastPathSegment(); return n == null ? "" : n;
+    }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String from = invitedBy(i);
+        if (from != null && web != null) web.evaluateJavascript("invited(" + JSONObject.quote(from) + ")", null);
+    }
+    private void share(Intent i, String title) {
+        try { startActivity(Intent.createChooser(i.setAction(Intent.ACTION_SEND), title)); } catch (RuntimeException e) { bt.error("No se pudo abrir el menú de compartir"); }
+    }
+    private void shareApp() {
+        Intent i = new Intent().setType(AppProvider.TYPE).putExtra(Intent.EXTRA_STREAM, AppProvider.APP).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.setClipData(ClipData.newRawUri("Dominio.apk", AppProvider.APP));
+        share(i, "Pasar el juego");
     }
 
     private String[] permissions() {
@@ -46,8 +70,10 @@ public class MainActivity extends Activity {
         return true;
     }
     private void run(JSONObject c) {
-        if (allowed()) { bt.command(c); return; }
         String cmd = c.optString("cmd");
+        if (cmd.equals("invite")) { share(new Intent().setType("text/plain").putExtra(Intent.EXTRA_TEXT, c.optString("text")), "Invitar"); return; }
+        if (cmd.equals("app")) { shareApp(); return; }
+        if (allowed()) { bt.command(c); return; }
         if (cmd.equals("host") || cmd.equals("scan")) { waiting = c; requestPermissions(permissions(), 1); }
     }
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {

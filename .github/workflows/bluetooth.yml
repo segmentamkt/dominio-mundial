@@ -1,8 +1,9 @@
 name: Probar Bluetooth
-on: { push: { branches: [main], paths: ['tools/prueba-bluetooth.py', '.github/workflows/bluetooth.yml'] }, workflow_dispatch: {} }
+on: { workflow_run: { workflows: ['Crear app'], types: [completed] }, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   prueba-bluetooth:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
