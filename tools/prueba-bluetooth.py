@@ -52,8 +52,15 @@ try:
         if n: b = n[0]; adb(A, 'shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); break
         if time.time() > end: raise RuntimeError('no está Empezar')
         time.sleep(1)
-    wait(A, 'Te quedan'); wait(B, 'Juega'); shot(A, '3-tablero'); shot(B, '3-tablero')
-    wait(B, 'Te quedan', 120); shot(B, '4-turno'); print('BLUETOOTH OK')
+    time.sleep(4); shot(A, '3-tablero'); shot(B, '3-tablero')
+    wait(B, 'Te quedan', 120); shot(B, '4-turno')
+    left = lambda: next((int(m[1]) for s, _ in nodes(B) if (m := re.search(r'Te quedan (\d+)', s))), None)
+    n = left(); now = n # el número solo baja cuando el anfitrión acepta la jugada y la devuelve
+    for x, y in [(x, y) for y in range(800, 1700, 130) for x in range(250, 900, 160)]:
+        adb(B, 'shell', 'input', 'tap', str(x), str(y)); time.sleep(.4); now = left()
+        if n and now and now < n: break
+    else: raise RuntimeError(f'la jugada del invitado no llegó: {n} {now}')
+    shot(B, '5-jugada'); shot(A, '5-jugada'); print(f'BLUETOOTH OK: jugada del invitado aceptada, {n} a {now}')
 finally:
     for d in (A, B):
         shot(d, '9-final'); log = adb(d, 'logcat', '-d', t=120); open(f'{OUT}/{d}-logcat.txt', 'w').write(log)

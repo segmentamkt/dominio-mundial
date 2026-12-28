@@ -78,7 +78,7 @@ const mine=()=>state&&state.phase!=='over'&&!cur().bot&&!gate&&(mode==='local'||
 function send(a){if(!mine())return;if(mode==='client')return Net.send(hostPeer,{t:'act',a});const e=E.apply(state,state.turn,a);if(e)return toast(e);changed()}
 let deadline=0,turnKey='';
 function clockCheck(){if(!state||mode==='client')return;const k=`${state.turn}/${state.round}/${state.phase==='setup'}`;if(k!==turnKey){turnKey=k;deadline=Date.now()+state.clock*1000;if(mode==='local'&&!cur().bot&&humans()>1&&state.phase!=='over'){gate=true;passPhone()}}}
-setInterval(()=>{if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot)e.textContent=gate?'':Math.max(0,Math.ceil((deadline-Date.now())/1000))+' s';if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
+setInterval(()=>{if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot){const x=gate?'':Math.max(0,Math.ceil((deadline-Date.now())/1000))+' s';if(e.textContent!==x)e.textContent=x}if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
 function passPhone(){modal('gate',h('h2',{},`Turno de ${cur().name}`),h('p',{},'Pásale el celular. El tiempo empieza al tocar el botón.'),btn('Empezar turno',()=>{gate=false;deadline=Date.now()+state.clock*1000;closeModal();refresh()},'main'))}
 const watched=()=>{const b=state.battle||state.last;return b&&(!cur().bot||mode!=='local'||!state.players[b.q]?.bot)};
 function changed(){clockCheck();if(mode!=='client'){if(state.phase==='over')store.del(SAVE);else store.set(SAVE,{mode,state,seats:lobby?.seats});if(mode==='host')broadcast();clearTimeout(botTimer);
@@ -212,7 +212,7 @@ Net.on=e=>{
  if(e.ev!=='message')return;let m;try{m=JSON.parse(e.data)}catch{return}if(!m||typeof m!=='object')return;
  if(mode==='host'&&lobby){
   if(m.t==='join'&&typeof m.id==='string'&&m.id!==lobby.seats[0].id){let i=lobby.seats.findIndex(s=>s.id===m.id);
-   if(i<0){if(lobby.started||lobby.seats.length+lobby.bots>=maxP())return Net.send(e.peer,{t:'full'});lobby.seats.push({id:m.id.slice(0,40),name:clean(m.name)})}
+   if(i<0){if(lobby.started||lobby.seats.length+lobby.bots>=maxP())return Net.send(e.peer,{t:'full'});let n=clean(m.name);for(let k=2;lobby.seats.some(s=>s.name===n);k++)n=clean(m.name).slice(0,11)+' '+k;lobby.seats.push({id:m.id.slice(0,40),name:n})}
    for(const p in peers)if(peers[p]===m.id)delete peers[p];peers[e.peer]=m.id;if(lobby.started)sendState(e.peer);else sendLobby()}
   if(m.t==='act'&&state&&peers[e.peer]){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]),err=state.players[i]?.bot?'La máquina está jugando por ti':E.apply(state,i,m.a);if(err)Net.send(e.peer,{t:'err',msg:err});else changed()}}
  if(mode==='client'&&e.peer===hostPeer){
