@@ -54,12 +54,14 @@ try:
         time.sleep(1)
     time.sleep(4); shot(A, '3-tablero'); shot(B, '3-tablero')
     wait(B, 'Te quedan', 120); shot(B, '4-turno')
-    left = lambda: next((int(m[1]) for s, _ in nodes(B) if (m := re.search(r'Te quedan (\d+)', s))), None)
-    n = left(); now = n # el número solo baja cuando el anfitrión acepta la jugada y la devuelve
-    for x, y in [(x, y) for y in range(800, 1700, 130) for x in range(250, 900, 160)]:
-        adb(B, 'shell', 'input', 'tap', str(x), str(y)); time.sleep(.4); now = left()
-        if n and now and now < n: break
-    else: raise RuntimeError(f'la jugada del invitado no llegó: {n} {now}')
+    def left(): # solo vale durante la colocación inicial: si se acaba el tiempo, el turno cambia y no cuenta como jugada
+        t = ' '.join(x for x, _ in nodes(B)); m = re.search(r'Te quedan (\d+)', t)
+        return int(m[1]) if m and 'Colocación' in t else None
+    n = left(); now = n; spots = [(x, y) for y in range(800, 1700, 130) for x in range(250, 900, 160)]
+    for k in range(5): # siete toques repartidos por el mapa y una sola lectura, para no gastar el turno
+        adb(B, 'shell', '; '.join(f'input tap {x} {y}; sleep 0.2' for x, y in spots[k::5])); time.sleep(1); now = left()
+        if now != n: break
+    if not n or not now or not n - 7 * (k + 1) <= now < n: shot(B, '5-fallo'); raise RuntimeError(f'la jugada del invitado no se confirmó en su turno: {n} {now}')
     shot(B, '5-jugada'); shot(A, '5-jugada'); print(f'BLUETOOTH OK: jugada del invitado aceptada, {n} a {now}')
 finally:
     for d in (A, B):
