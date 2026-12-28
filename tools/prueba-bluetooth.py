@@ -44,6 +44,8 @@ try:
     for d in (A, B): wait(d, 'Dominio Mundial', 120); shot(d, '1-inicio')
     wait(A, 'Crear partida por Bluetooth', tap=True); wait(A, 'Abrir partida', tap=True); wait(A, 'Esperando jugadores')
     wait(A, 'Invitar jugadores', tap=True); wait(A, 'Enviar enlace'); shot(A, '2-invitar')
+    clave = next((m[1] for x, _ in nodes(A) if (m := re.search(r'\b([A-HJKMNP-Z2-9]{5})\s*$', x.strip()))), None); print('clave de la partida', clave)
+    if not clave: raise RuntimeError('no se ve la clave de la partida')
     for boton, n in (('Enviar enlace', '2-enlace'), ('Pasar el juego sin internet', '2-app')):
         wait(A, boton, tap=True); time.sleep(5); shot(A, n)
         foco = [l for l in adb(A, 'shell', 'dumpsys', 'window').splitlines() if 'mCurrentFocus' in l]; print(boton, foco)
@@ -51,10 +53,13 @@ try:
         adb(A, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(2)
     wait(A, 'Cerrar', tap=True); wait(A, 'Esperando jugadores')
     # el invitado abre el enlace: con el juego abierto y con el juego cerrado
-    link = lambda: adb(B, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-c', 'android.intent.category.BROWSABLE', '-d', 'dominio://unirme/Jugador')
+    link = lambda: adb(B, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-c', 'android.intent.category.BROWSABLE', '-d', f'dominio://unirme/Jugador.{clave}')
     link(); wait(B, 'Jugador te invitó a jugar', 60); adb(B, 'shell', 'am', 'force-stop', PKG); time.sleep(2)
     link(); wait(B, 'Jugador te invitó a jugar', 90); shot(B, '2-invitado'); wait(B, 'Buscar partidas', tap=True)
     wait(B, 'Estás en la partida', 60); shot(A, '2-sala'); shot(B, '2-sala')
+    # turno de 2 minutos: leer la pantalla en este Android puede tardar más de 30 s
+    for _ in range(2): adb(A, 'shell', 'input', 'swipe', '500', '1500', '500', '900', '300')
+    wait(A, '60 segundos', tap=True); wait(A, '2 minutos', tap=True)
     for _ in range(3): adb(A, 'shell', 'input', 'swipe', '500', '1700', '500', '500', '300')
     end = time.time() + 40
     while True: # «Empezar» exacto
@@ -66,7 +71,7 @@ try:
     def left(): # solo vale durante la colocación inicial: si se acaba el tiempo, el turno cambia y no cuenta como jugada
         t = ' '.join(x for x, _ in nodes(B)); m = re.search(r'Te quedan (\d+)', t)
         return int(m[1]) if m and 'Colocación' in t else None
-    end = time.time() + 150; n = None
+    end = time.time() + 330; n = None
     while not n and time.time() < end: n = left()
     # leer la pantalla tarda hasta 20 s en este Android: se toca todo de una vez y se lee una sola vez, dentro del mismo turno
     spots = [(x, y) for y in range(850, 1650, 160) for x in (300, 480, 640, 800)]
