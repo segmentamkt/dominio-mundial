@@ -53,19 +53,18 @@ try:
         if time.time() > end: raise RuntimeError('no está Empezar')
         time.sleep(1)
     time.sleep(4); shot(A, '3-tablero'); shot(B, '3-tablero')
-    wait(B, 'Te quedan', 120); shot(B, '4-turno')
     def left(): # solo vale durante la colocación inicial: si se acaba el tiempo, el turno cambia y no cuenta como jugada
         t = ' '.join(x for x, _ in nodes(B)); m = re.search(r'Te quedan (\d+)', t)
         return int(m[1]) if m and 'Colocación' in t else None
-    n = left(); now = n; spots = [(x, y) for y in range(800, 1700, 130) for x in range(250, 900, 160)]
-    for k in range(5): # siete toques repartidos por el mapa y una sola lectura, para no gastar el turno
-        adb(B, 'shell', '; '.join(f'input tap {x} {y}; sleep 0.2' for x, y in spots[k::5])); time.sleep(1); now = left()
-        if now != n: break
-    if not n or not now or not n - 7 * (k + 1) <= now < n: shot(B, '5-fallo'); raise RuntimeError(f'la jugada del invitado no se confirmó en su turno: {n} {now}')
+    end = time.time() + 150; n = None
+    while not n and time.time() < end: n = left()
+    # leer la pantalla tarda hasta 20 s en este Android: se toca todo de una vez y se lee una sola vez, dentro del mismo turno
+    spots = [(x, y) for y in range(850, 1650, 160) for x in (300, 480, 640, 800)]
+    adb(B, 'shell', '; '.join(f'input tap {x} {y}' for x, y in spots)); now = left()
+    if not n or not now or not n - len(spots) <= now < n: shot(B, '5-fallo'); raise RuntimeError(f'la jugada del invitado no se confirmó en su turno: {n} {now}')
     shot(B, '5-jugada'); shot(A, '5-jugada'); print(f'BLUETOOTH OK: jugada del invitado aceptada, {n} a {now}')
 finally:
     for d in (A, B):
         shot(d, '9-final'); log = adb(d, 'logcat', '-d', t=120); open(f'{OUT}/{d}-logcat.txt', 'w').write(log)
-        print(d, [l.split('DominioVoz')[-1] for l in log.splitlines() if 'DominioVoz' in l])
         f = [l for l in log.splitlines() if 'FATAL EXCEPTION' in l or ('chromium' in l and 'CONSOLE' in l)]; print(d, 'errores:', f[:10])
         sh(sdk('adb'), '-s', d, 'emu', 'kill')

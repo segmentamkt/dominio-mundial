@@ -1,11 +1,11 @@
 const $=s=>document.querySelector(s);
 const COLORS=[['#d8382c','#fff','#e98f84'],['#e9cf1d','#241c00','#ecdf83'],['#3f9f3a','#fff','#9acb8d'],['#2f74c9','#fff','#90b6e2'],['#8b45b5','#fff','#c39fd8'],['#ece8dd','#241c00','#fbf9f2']];
 const APK='https://github.com/segmentamkt/dominio-mundial/releases/latest/download/Dominio.apk';
-const TYPES=['Infantería','Caballería','Artillería','Comodín'],SAVE='partida2';
+const TYPES=['Infantería','Caballería','Artillería','Comodín'],SAVE='partida3';
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
 const myId=(Net.kind==='simulado'?null:store.get('id'))||(()=>{const i=Date.now().toString(36)+Math.random().toString(36).slice(2,8);store.set('id',i);return i})();
 let mode=null,state=null,me=0,sel=null,dst=null,lobby=null,hostPeer=null,botTimer=null,peers={},found={};
-let E,MAP,T,G,byArea,contP,decor;
+let E,MAP,T,G,byArea,contP,decor,art,tan;
 let anim=false,deal=null,placing=null,mvKey='',autoTimer=null,auto=true; // batalla en curso, reparto inicial y selector de tropas
 // Crea elementos sin interpretar HTML: los nombres llegan de otros celulares.
 function h(tag,p={},...kids){const e=document.createElement(tag);for(const k in p){if(k==='class')e.className=p[k];else if(k==='style')e.style.cssText=p[k];else if(k in e)e[k]=p[k];else e.setAttribute(k,p[k])}e.append(...kids.flat().filter(x=>x!=null&&x!==false));return e}
@@ -13,6 +13,9 @@ const btn=(t,f,c='',p={})=>h('button',{class:c,onclick:f,...p},t);
 let tt;function toast(m){const e=$('#toast');e.textContent=m;e.className='on';clearTimeout(tt);tt=setTimeout(()=>e.className='',2400)}
 const clean=(s,d='Jugador')=>String(s??'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,14)||d;
 const dot=i=>h('span',{class:'dot',style:`background:${COLORS[i][0]}`});
+// Los nombres escritos no se pueden grabar: la voz llama a cada uno por su color.
+const who=p=>'Jugador '+['rojo','amarillo','verde','azul','morado','blanco'][state.players[p].color];
+const troops=(n,t)=>Voice.has(n)?['Tienes',n,t]:['Tienes tropas nuevas'];
 const col=p=>COLORS[state.players[p].color];
 function icon(k,c,px=64){const s=Art.sprite(k,c,px),v=h('canvas',{width:px*2,height:px*2});v.getContext('2d').drawImage(s,0,0);return v}
 
@@ -20,8 +23,8 @@ function icon(k,c,px=64){const s=Art.sprite(k,c,px),v=h('canvas',{width:px*2,hei
 const cv=$('#map'),cx=cv.getContext('2d'),cam={x:0,y:0,z:1},view={l:0,t:0,r:0,b:0};let VW=0,VH=0,dirty=true,shown=[];
 const geo={};
 function setMap(k){if(MAP===MAPS[k])return;E=Engines[k];MAP=MAPS[k];T=MAP.terr;
- const g=geo[k]??=(()=>({G:T.map(t=>{const n=t.d.match(/-?[\d.]+/g);let a=1e9,b=1e9,c=-1e9,d=-1e9;for(let i=0;i<n.length;i+=2){a=Math.min(a,n[i]);c=Math.max(c,n[i]);b=Math.min(b,n[i+1]);d=Math.max(d,n[i+1])}return{p:new Path2D(t.d),b:[a,b,c,d]}}),byArea:T.map((_,i)=>i).sort((a,b)=>T[b].a-T[a].a),contP:Object.values(MAP.continents).filter(c=>c.d).map(c=>({...c,p:new Path2D(c.d)})),decor:new Path2D(MAP.decor)}))();
- ({G,byArea,contP,decor}=g);fit()}
+ const g=geo[k]??=(()=>({G:T.map(t=>({p:new Path2D(t.d),b:t.b})),byArea:T.map((_,i)=>i).sort((a,b)=>T[b].a-T[a].a),contP:Object.values(MAP.continents).filter(c=>c.d).map(c=>({...c,p:new Path2D(c.d)})),decor:new Path2D(MAP.decor)}))();
+ ({G,byArea,contP,decor}=g);if(!g.art){g.art=Art.board(MAP,G,contP);for(const o in geo)if(o!==k)delete geo[o].art}art=g.art;fit()}
 const CX=()=>(view.l+VW-view.r)/2,CY=()=>(view.t+VH-view.b)/2,aw=()=>Math.max(80,VW-view.l-view.r),ah=()=>Math.max(80,VH-view.t-view.b);
 const minZ=()=>Math.min(aw()/MAP.W,ah()/(MAP.bot-MAP.top));
 function insets(){view.l=view.t=view.r=view.b=0;if(!$('#side').hidden){if(innerWidth>innerHeight)view.l=$('#side').offsetWidth;else{view.t=$('#players').offsetHeight;view.b=Math.min($('#panel').offsetHeight,innerHeight*.3)}}}
@@ -37,31 +40,30 @@ const DEAL=3400,hidden=i=>deal&&deal.rank[i]*DEAL/E.N>Date.now()-deal.t;
 function startDeal(){const o=T.map((_,i)=>i).sort(()=>Math.random()-.5),rank=[];o.forEach((i,k)=>rank[i]=k);deal={t:Date.now(),rank};Sound.play('reparto');setTimeout(()=>{deal=null;dirty=true;if(state)refresh()},DEAL+250)}
 function render(){requestAnimationFrame(render);if(deal)dirty=true;if(!dirty||anim)return;dirty=false;
  const r=cv.width/VW,z=cam.z,tg=targets(),dim=!!state&&mine()&&!deal&&(state.phase==='attack'||state.phase==='fortify'),lit=dim&&sel==null?usable():tg,W=MAP.W,top=MAP.top,H=MAP.bot-top;
- cx.setTransform(r,0,0,r,0,0);cx.fillStyle='#bda26a';cx.fillRect(0,0,VW,VH);
- // Pergamino con óvalo y rayos, en coordenadas del tablero.
- const world=()=>cx.setTransform(r*z,0,0,r*z,r*(CX()-cam.x*z),r*(CY()-cam.y*z));world();
- const oval=new Path2D();oval.ellipse(W/2,top+H/2,W*.497,H*.485,0,0,7);const g=cx.createRadialGradient(W/2,top+H/2,H*.1,W/2,top+H/2,W*.55);g.addColorStop(0,'#b5a47c');g.addColorStop(.65,'#8f8160');g.addColorStop(1,'#6f6146');cx.fillStyle=g;cx.fill(oval);
- cx.save();cx.clip(oval);cx.strokeStyle='rgba(50,36,16,.20)';cx.lineWidth=1/z;cx.beginPath();for(let i=0;i<32;i++){const a=i*Math.PI/16;cx.moveTo(W/2+Math.cos(a)*H*.12,top+H*.5+Math.sin(a)*H*.12);cx.lineTo(W/2+Math.cos(a)*W,top+H*.5+Math.sin(a)*W)}cx.stroke();cx.restore();
- cx.strokeStyle='#241a0c';cx.lineWidth=2/z;cx.stroke(oval);cx.setTransform(r,0,0,r,0,0);cx.fillStyle=cx.createPattern(Art.parchment(),'repeat');cx.fillRect(0,0,VW,VH);world();
- cx.lineJoin='round';if(MAP.decor){cx.fillStyle='#9c9072';cx.fill(decor)}
+ cx.setTransform(r,0,0,r,0,0);cx.fillStyle=cx.createPattern(tan??=Art.rough(256,[184,148,88],60,5),'repeat');cx.fillRect(0,0,VW,VH);cx.fillStyle='rgba(120,72,10,.38)';cx.fillRect(0,0,VW,VH);
+ const world=()=>cx.setTransform(r*z,0,0,r*z,r*(CX()-cam.x*z),r*(CY()-cam.y*z));world();cx.imageSmoothingQuality='high';cx.drawImage(art.bg,0,top,W,H);cx.lineJoin='round';
  const L=cam.x-(CX())/z,R=L+VW/z,U=cam.y-CY()/z,D=U+VH/z,vis=i=>{const b=G[i].b;return b[2]>L&&b[0]<R&&b[3]>U&&b[1]<D};
- cx.strokeStyle='#1d1408';cx.lineWidth=1.6/z;cx.setLineDash([6/z,4/z]);cx.beginPath();for(const[,,a,b,c,d]of MAP.sea){cx.moveTo(a,b);cx.lineTo(c,d);if(c<0||c>W){const w=c<0?W:-W;cx.moveTo(a+w,b);cx.lineTo(c+w,d)}}cx.stroke();cx.setLineDash([]);
+ // rutas por mar: curva punteada con su sombra
+ const sea=new Path2D(),arc=(a,b,c,d)=>{const k=Math.hypot(c-a,d-b)*.12,m=Math.hypot(c-a,d-b)||1;sea.moveTo(a,b);sea.quadraticCurveTo((a+c)/2+(d-b)/m*k,(b+d)/2-(c-a)/m*k,c,d)};for(const[,,a,b,c,d]of MAP.sea){arc(a,b,c,d);if(c<0||c>W){const w=c<0?W:-W;arc(a+w,b,c+w,d)}}
+ cx.setLineDash([7/z,4.5/z]);cx.strokeStyle='rgba(0,0,0,.3)';cx.lineWidth=3.4/z;cx.translate(1.5/z,2.5/z);cx.stroke(sea);cx.translate(-1.5/z,-2.5/z);cx.strokeStyle='#120c04';cx.lineWidth=1.7/z;cx.stroke(sea);cx.setLineDash([]);
  const hp=cx.createPattern(Art.hatch(),'repeat');hp.setTransform(new DOMMatrix().scale(.5/z));
- for(const i of byArea)if(vis(i)){const p=G[i].p;cx.fillStyle=state&&!hidden(i)?col(state.owner[i])[2]:'#e4e2dc';cx.fill(p,'evenodd');cx.fillStyle=hp;cx.fill(p,'evenodd');if(dim&&i!==sel&&!lit.has(i)){cx.fillStyle='rgba(34,24,8,.5)';cx.fill(p,'evenodd')}cx.strokeStyle='#2a2013';cx.lineWidth=1.1/z;cx.stroke(p)}
- cx.globalAlpha=1;const cw=MAP.classic?Math.max(2.2,Math.min(5,z*9)):0;for(const c of contP){cx.strokeStyle='rgba(20,12,4,.55)';cx.lineWidth=(cw+1.6)/z;cx.stroke(c.p);cx.strokeStyle=c.color;cx.lineWidth=cw/z;cx.stroke(c.p)}
+ for(const i of byArea)if(vis(i)){cx.fillStyle=state&&!hidden(i)?col(state.owner[i])[2]:'#cfcdc8';cx.fill(G[i].p,'evenodd')}
+ cx.drawImage(art.sh,0,top,W,H);
+ for(const i of byArea)if(vis(i)){const p=G[i].p;cx.fillStyle=hp;cx.fill(p,'evenodd');if(dim&&i!==sel&&!lit.has(i)){cx.fillStyle='rgba(24,16,4,.52)';cx.fill(p,'evenodd')}cx.strokeStyle='rgba(22,15,6,.9)';cx.lineWidth=1.2/z;cx.stroke(p)}
+ cx.globalAlpha=1;const cw=Math.max(2.4,Math.min(5.5,z*10));for(const c of contP){cx.strokeStyle='rgba(12,7,2,.8)';cx.lineWidth=(cw+2)/z;cx.stroke(c.p);cx.strokeStyle=c.color;cx.lineWidth=cw/z;cx.stroke(c.p);cx.strokeStyle='rgba(255,255,255,.38)';cx.lineWidth=cw*.28/z;cx.stroke(c.p)}
  cx.strokeStyle='#fff';cx.lineWidth=2.4/z;for(const i of tg)if(vis(i))cx.stroke(G[i].p);if(sel!=null&&state){cx.strokeStyle='#fff7a8';cx.lineWidth=4/z;cx.stroke(G[sel].p)}
  cx.setTransform(r,0,0,r,0,0);shown=[];cx.textAlign='center';cx.textBaseline='middle';
  for(const c of contP){const x=sx(c.at[0]),y=sy(c.at[1]),k=Math.max(.75,Math.min(1.25,z*2.6)),w=42*k,q=30*k;cx.fillStyle='rgba(35,25,12,.82)';cx.strokeStyle=c.color;cx.lineWidth=2;cx.beginPath();cx.roundRect(x-w/2,y-q/2,w,q,4);cx.fill();cx.stroke();cx.fillStyle='#fff';cx.font=`700 ${10*k}px system-ui,sans-serif`;cx.fillText('Bonus',x,y-7*k);cx.font=`800 ${13*k}px system-ui,sans-serif`;cx.fillText('+'+c.bonus,x,y+6*k)}
  if(!state)return;MAP.classic?soldiers(z,tg,false,r):badges(z,tg,false,r)}
-function balloon(i,x,y,q,hot,ax,ay){const c=col(state.owner[i]),s=String(state.troops[i]);q=s.length>2?q*1.25:q;cx.fillStyle=c[0];cx.strokeStyle=hot?'#fff':'#1d1408';cx.lineWidth=hot?2.2:1.2;if(ax!=null){cx.beginPath();cx.moveTo(x-q*.45,y+q*.6);cx.lineTo(ax,ay);cx.lineTo(x+q*.25,y+q*.8);cx.fill();cx.stroke()}cx.beginPath();cx.arc(x,y,q,0,7);cx.fill();cx.stroke();cx.fillStyle=c[1];cx.font=`800 ${q*1.25}px system-ui,sans-serif`;cx.fillText(s,x,y+q*.06)}
+function balloon(i,x,y,q,hot,ax,ay){const c=col(state.owner[i]),s=String(state.troops[i]);q=s.length>2?q*1.25:q;cx.fillStyle=c[0];cx.strokeStyle=hot?'#fff':'#1d1408';cx.lineWidth=hot?2.2:1.2;if(ax!=null){cx.beginPath();cx.moveTo(x-q*.45,y+q*.6);cx.lineTo(ax,ay);cx.lineTo(x+q*.25,y+q*.8);cx.fill();cx.stroke()}cx.beginPath();cx.arc(x,y,q,0,7);cx.fill();cx.stroke();if(q>6){const g=cx.createRadialGradient(x-q*.35,y-q*.45,q*.05,x,y,q);g.addColorStop(0,'rgba(255,255,255,.75)');g.addColorStop(.45,'rgba(255,255,255,.08)');g.addColorStop(1,'rgba(0,0,0,.34)');cx.fillStyle=g;cx.fill()}cx.fillStyle=c[1];cx.font=`800 ${q*1.25}px system-ui,sans-serif`;cx.fillText(s,x,y+q*.06)}
 function label(i,x,y){cx.font='700 12px system-ui,sans-serif';cx.lineWidth=3.5;cx.strokeStyle='#1d1408';cx.strokeText(T[i].n,x,y);cx.fillStyle='#fff';cx.fillText(T[i].n,x,y)}
-function soldiers(z,tg,dim,r){const s=Math.max(17,Math.min(54,z*(MAP.dense?72:62))),q=Math.max(7.5,Math.min(15,s*.4)),dots=[],on=(x,y)=>x>-60&&x<VW+60&&y>-60&&y<VH+60,X=i=>sx(T[i].x),Y=i=>sy(T[i].y),hot=i=>i===sel||i===dst||tg.has(i);
+function soldiers(z,tg,dim,r){const S=Math.max(17,Math.min(60,z*(MAP.dense?72:62))),big=i=>MAP.dense?Math.max(17,Math.min(S,T[i].r*z*1.9)):S,dots=[],on=(x,y)=>x>-60&&x<VW+60&&y>-60&&y<VH+60,X=i=>sx(T[i].x),Y=i=>sy(T[i].y),hot=i=>i===sel||i===dst||tg.has(i);
  // En mapas con muchos países, los que se ven muy pequeños muestran solo el número; al acercar aparece el soldado.
  const small=i=>MAP.dense&&T[i].r*z<8.5,all=T.map((_,i)=>i).filter(i=>on(X(i),Y(i))&&!hidden(i)),free=(x,y,k)=>!shown.some(o=>Math.hypot(o.x-x,o.y-y)<o.q+k);
- for(const i of all.filter(i=>!small(i)).sort((a,b)=>T[a].y-T[b].y)){const x=X(i),y=Y(i);cx.globalAlpha=dim&&!hot(i)?.55:1;const m=Art.sprite(Art.kind(state.troops[i]),col(state.owner[i])[0],Math.round(s*r));cx.drawImage(m,x-s-q*.3,y+s*.55-s*1.85,s*2,s*2);balloon(i,x+q*.9,y-s*.62,q,hot(i),x-q*.1,y-s*.1);shown.push({i,x:x+q*.9,y:y-s*.62,q})}
+ for(const i of all.filter(i=>!small(i)).sort((a,b)=>T[a].y-T[b].y)){const x=X(i),y=Y(i),s=big(i),q=Math.max(7.5,Math.min(15,s*.36));cx.globalAlpha=dim&&!hot(i)?.55:1;const m=Art.sprite(Art.kind(state.troops[i]),col(state.owner[i])[0],Math.round(s*r));cx.drawImage(m,x-s-q*.3,y+s*.55-s*1.85,s*2,s*2);balloon(i,x+q*.9,y-s*.62,q,hot(i),x-q*.1,y-s*.1);shown.push({i,x:x+q*.9,y:y-s*.62,q})}
  for(const i of all.filter(small).sort((a,b)=>hot(b)-hot(a)||T[b].r-T[a].r)){const x=X(i),y=Y(i);if(!hot(i)&&!free(x,y,7.5)){dots.push(i);continue}cx.globalAlpha=dim&&!hot(i)?.55:1;balloon(i,x,y,8,hot(i));shown.push({i,x,y,q:8})}
  cx.globalAlpha=1;for(const i of dots){cx.beginPath();cx.arc(X(i),Y(i),3,0,7);cx.fillStyle=col(state.owner[i])[0];cx.fill();cx.strokeStyle='#1d1408';cx.lineWidth=1;cx.stroke()}
- const lab=i=>label(i,X(i),Y(i)+(small(i)?17:s*.55+9)),zl=MAP.dense?.42:.62;if(z>zl)for(const i of all)if(i!==sel&&i!==dst&&(!MAP.dense||T[i].r*z>17))lab(i);for(const i of new Set([sel,dst]))if(i!=null)lab(i)}
+ const boxes=[],lab=(i,must)=>{const x=X(i),y=Y(i)+(small(i)?17:big(i)*.55+9),w=T[i].n.length*3.4+3;if(!must&&(boxes.some(b=>Math.abs(b[0]-x)<b[2]+w&&Math.abs(b[1]-y)<14)||shown.some(o=>o.i!==i&&Math.abs(o.x-x)<o.q+w&&Math.abs(o.y-y)<o.q+7)))return;boxes.push([x,y,w]);label(i,x,y)},zl=MAP.dense?.42:.62;if(z>zl)for(const i of [...all].sort((a,b)=>T[b].a-T[a].a))if(i!==sel&&i!==dst&&(!MAP.dense||T[i].r*z>13))lab(i);for(const i of new Set([sel,dst]))if(i!=null)lab(i,true)}
 function badges(z,tg,dim){const dots=[];for(const i of new Set([dst,sel,...tg,...byArea].filter(i=>i!=null))){const x=sx(T[i].x),y=sy(T[i].y);if(x<-20||x>VW+20||y<-20||y>VH+20||hidden(i))continue;const q=state.troops[i]>99?14:11;if(shown.some(o=>Math.hypot(o.x-x,o.y-y)<o.q+q+1)){dots.push([i,x,y]);continue}shown.push({i,x,y,q})}
  for(const[i,x,y]of dots)if(T[i].r*z<5){cx.beginPath();cx.arc(x,y,3,0,7);cx.fillStyle=col(state.owner[i])[0];cx.fill();cx.strokeStyle='#1d1408';cx.lineWidth=1;cx.stroke()}
  for(const{i,x,y,q}of shown){const hot=i===sel||i===dst||tg.has(i);cx.globalAlpha=dim&&!hot?.55:1;balloon(i,x,y,Math.min(q,11),hot);if(z>6&&T[i].r*z>16||i===sel||i===dst)label(i,x,y+q+9)}cx.globalAlpha=1}
@@ -100,18 +102,18 @@ let prev={turn:-1,phase:'',v:-1},stage='';
 function refresh(){const l=state.last,fresh=state.v!==prev.v;if(fresh&&l?.type==='battle'&&prev.v>=0&&!boring(l)){prev.v=state.v;return roll(l)}if(!anim)settle(fresh)}
 function settle(fresh){const l=state.last;
  if(state.turn!==prev.turn||state.phase!==prev.phase&&state.phase!=='battle'){sel=dst=null;placing=null}
- if(fresh&&l&&prev.v>=0){const k={place:'colocar',trade:'cartas',fortify:'mover',occupy:'mover',retreat:'retirada'}[l.type];if(k)Sound.play(k,90);if(l.type==='attack'&&state.battle&&!boring(state.battle)){Sound.play('ataque');Voice.say(`${T[l.from].n} ataca a ${T[l.to].n}`,true)}if(l.type==='retreat')Voice.say('Retirada',true);if(l.type==='trade')Voice.say(`${l.n} tropas nuevas`)}
+ if(fresh&&l&&prev.v>=0){const k={place:'colocar',trade:'cartas',fortify:'mover',occupy:'mover',retreat:'retirada'}[l.type];if(k)Sound.play(k,90);if(l.type==='attack'&&state.battle&&!boring(state.battle)){Sound.play('ataque');Voice.say([T[l.from].n,'ataca a',T[l.to].n],true)}if(l.type==='retreat')Voice.say('Retirada',true);if(l.type==='trade')Voice.say([l.n,'tropas nuevas'])}
  if(fresh&&l?.type==='trade'&&!mine())toast(`${state.players[l.p].name} cambió cartas por ${l.n} tropas`);
- if(state.phase==='over'&&prev.phase!=='over')setTimeout(()=>state&&winner(),l?.type==='battle'?1500:300);
+ if(state.phase==='over'&&prev.phase!=='over')setTimeout(()=>state?.phase==='over'&&winner(),l?.type==='battle'?1500:300);
  prev={turn:state.turn,phase:state.phase,v:state.v};
  if(sel!=null&&mine()&&state.owner[sel]!==state.turn)sel=null;if(dst!=null&&!targets().has(dst))dst=null;if(placing!=null&&(!mine()||!state.pool||state.owner[placing]!==state.turn))placing=null;
  // Anuncios grandes al cambiar de etapa.
  if(mine()&&!deal){const ph=['battle','occupy'].includes(state.phase)?'attack':state.phase,k=`${state.turn}/${state.round}/${ph}`;if(k!==stage){stage=k;const n=cur().name;if(ph==='setup'||ph==='reinforce')Sound.play('turno');else if(state.phase==='attack')Sound.play('marcha');
-  ({setup:()=>banner(n,`Tienes ${state.pool} tropas nuevas`),reinforce:()=>banner(n,`Tienes ${state.pool} tropas para colocar`),attack:()=>state.phase==='attack'&&banner(n,'comienza a atacar'),fortify:()=>banner(n,'Moviliza tus tropas para fortificar')})[ph]?.()}}
+  ({setup:()=>banner(n,`Tienes ${state.pool} tropas nuevas`,[who(state.turn),...troops(state.pool,'tropas nuevas')]),reinforce:()=>banner(n,`Tienes ${state.pool} tropas para colocar`,[who(state.turn),...troops(state.pool,'tropas para colocar')]),attack:()=>state.phase==='attack'&&banner(n,'comienza a atacar',[who(state.turn),'comienza a atacar']),fortify:()=>banner(n,'Moviliza tus tropas para fortificar',['Moviliza tus tropas para fortificar'])})[ph]?.()}}
  drawPlates();drawPanel();drawBattle();drawMover();dirty=true}
 let bq=[],bt=null;
-function banner(a,b,ms=1500){bq.push([a,b,ms]);if(bq.length>3)bq.splice(1,1);if(!bt)nextBanner()}
-function nextBanner(){const B=$('#banner'),x=bq.shift();if(!x){bt=null;B.hidden=true;return}B.hidden=false;Voice.say(x[1]?`${x[0]}, ${x[1]}`.replace('conquistado, ','conquistado '):x[0]);B.style.setProperty('--ms',x[2]+'ms');B.replaceChildren(h('div',{},h('small',{},x[0]),x[1]&&h('strong',{},x[1])));bt=setTimeout(nextBanner,x[2])}
+function banner(a,b,say=[],ms=1500){bq.push([a,b,ms,say]);if(bq.length>3)bq.splice(1,1);if(!bt)nextBanner()}
+function nextBanner(){const B=$('#banner'),x=bq.shift();if(!x){bt=null;B.hidden=true;return}B.hidden=false;Voice.say(x[3]);B.style.setProperty('--ms',x[2]+'ms');B.replaceChildren(h('div',{},h('small',{},x[0]),x[1]&&h('strong',{},x[1])));bt=setTimeout(nextBanner,x[2])}
 function clearShow(){Voice.stop();clearTimeout(bt);bt=null;bq=[];$('#banner').hidden=$('#battle').hidden=$('#mover').hidden=true;clearTimeout(autoTimer);clearTimeout(warTimer);clearInterval(spinT);anim=false;war=null;deal=null;placing=null;mvKey='';stage='';clockV=-1}
 function hold(i){if(i==null||!state||deal||!mine()||!['setup','reinforce'].includes(state.phase)||state.owner[i]!==state.turn||cur().cards.length>=5)return false;sel=placing=i;refresh();return true}
 function tap(i){if(!state||gate||deal||anim)return;if(i==null){sel=dst=null;return refresh()}
@@ -129,7 +131,7 @@ function drawMover(){const M=$('#mover'),s=state;let o=null;
  if(mine()&&s.phase==='occupy'){const{from,to,max}=s.occupy;o={dim:1,a:'Moviliza tus tropas al territorio conquistado.',b:`${T[from].n} y ${T[to].n}`,l:T[from].n,r:T[to].n,L:s.troops[from]+1,R:0,max,ok:n=>send({type:'occupy',n})}}
  else if(mine()&&placing!=null)o={dim:1,a:'Colocando tropas en',b:T[placing].n,l:'Reservas',r:T[placing].n,L:s.pool,R:s.troops[placing],max:s.pool,ok:n=>{const t=placing;placing=null;send({type:'place',t,n})},no:()=>{placing=null;refresh()}};
  else if(mine()&&s.phase==='fortify'&&dst!=null&&s.troops[sel]>1)o={l:T[sel].n,r:T[dst].n,L:s.troops[sel],R:s.troops[dst],max:s.troops[sel]-1,ok:n=>send({type:'fortify',from:sel,to:dst,n}),no:()=>{dst=null;refresh()}};
- if(!o){M.hidden=true;mvKey='';return}const k=`${s.v}/${s.phase}/${placing}/${sel}/${dst}`;if(k===mvKey)return;mvKey=k;M.hidden=false;if(s.phase==='occupy')Voice.say('Territorio conquistado. Moviliza tus tropas',true);M.className=o.dim?'dim':'';let n=o.max;
+ if(!o){M.hidden=true;mvKey='';return}const k=`${s.v}/${s.phase}/${placing}/${sel}/${dst}`;if(k===mvKey)return;mvKey=k;M.hidden=false;if(s.phase==='occupy')Voice.say(['Territorio conquistado','Moviliza tus tropas'],true);M.className=o.dim?'dim':'';let n=o.max;
  const c=p=>`background:${col(s.turn)[0]};color:${col(s.turn)[1]}`,x=h('b',{class:'ball',style:c()}),y=h('b',{class:'ball',style:c()}),paint=()=>{x.textContent=o.L-n;y.textContent=o.R+n},bar=h('input',{type:'range',min:1,max:o.max,value:n,'aria-label':'Tropas que pasan',oninput:e=>{n=+e.target.value;paint()}}),step=d=>()=>{n=Math.max(1,Math.min(o.max,n+d));bar.value=n;paint()};paint();
  M.replaceChildren(o.a?h('div',{class:'say'},h('small',{},o.a),h('strong',{},o.b)):'',h('div',{class:'move'},h('div',{class:'ends'},h('span',{},o.l),h('span',{},o.r)),h('div',{class:'track'},x,btn('−',step(-1),'',{'aria-label':'Una menos'}),bar,btn('+',step(1),'',{'aria-label':'Una más'}),y),h('div',{class:'row'},btn('Aceptar',()=>o.ok(n),'green grow'),o.no&&btn('Cancelar',o.no,'red grow'))))}
 const place=i=>`${T[i].n} (${state.troops[i]})`;
@@ -162,8 +164,8 @@ function roll(l){clearTimeout(autoTimer);clearTimeout(warTimer);clearInterval(sp
  warTimer=setTimeout(()=>{clearInterval(spinT);war.step='fire';drawBattle();Sound.play('golpe');Sound.play(Math.max(war.nA,war.nD)>=10?'canon':'disparo');warTimer=setTimeout(()=>{Object.assign(war,{step:'fall',nA:l.ta,nD:l.td,la:l.la,ld:l.ld});drawBattle();Sound.play('caida');
   warTimer=setTimeout(()=>{if(!l.end){anim=false;war.step='wait';return settle(true)}war.step='end';drawBattle();warTimer=setTimeout(()=>{anim=false;war=null;ended(l);settle(true)},500)},T_FALL)},T_FIRE)},T_SPIN)}
 function ended(l){const S=state.players,hum=i=>mode==='local'?!S[i].bot:i===me,to=T[l.to].n;
- if(l.won){Sound.play(hum(l.q)&&!(mode==='local'&&hum(l.p))?'perdida':'conquista');if(hum(l.q))banner('Te han conquistado',to);else if(hum(l.p)&&state.phase!=='occupy')banner('Territorio conquistado',to);if(l.out)banner(S[l.p].name,`eliminó a ${S[l.q].name}`)}
- else if(Sound.play('retirada'),hum(l.p)||hum(l.q))banner(`${T[l.from].n} no tiene tropas para atacar ${to}`,'')}
+ if(l.won){Sound.play(hum(l.q)&&!(mode==='local'&&hum(l.p))?'perdida':'conquista');if(hum(l.q))banner('Te han conquistado',to,['Te han conquistado',to]);else if(hum(l.p)&&state.phase!=='occupy')banner('Territorio conquistado',to,['Territorio conquistado']);if(l.out)banner(S[l.p].name,`eliminó a ${S[l.q].name}`,[who(l.q),'queda eliminado'])}
+ else if(Sound.play('retirada'),hum(l.p)||hum(l.q))banner(`${T[l.from].n} no tiene tropas para atacar ${to}`,'',[T[l.from].n,'no tiene tropas para atacar',to])}
 // Casillas de dados: atacante a la izquierda, bola o ganador en el centro, defensor a la derecha.
 function drawDice(){const D=$('#dice');if(!D||!war)return;const a=col(war.p),d=col(war.q),w=war,hole=(...k)=>h('span',{class:'hole'},...k),ball=()=>h('span',{class:'orb'});
  if(!w.A.length)return D.replaceChildren(h('div',{class:'extra'}),h('div',{class:'line'},hole(die(3,a,-8)),hole(ball()),hole(die(4,d,8))),h('div',{class:'extra'}));
@@ -182,7 +184,7 @@ function drawBattle(){const B=$('#battle'),s=state,b=s.battle;
   me1?auto?h('div',{class:'cmd'},B1('Parar auto-ataque',()=>{auto=false;clearTimeout(autoTimer);drawBattle()},'red'),h('span',{},'Ataque automático'),B1('Retirada',()=>act({type:'retreat'}),'gray'))
    :h('div',{class:'cmd four'},[3,2,1].map(k=>btn(`Atacar con ${k} ${k>1?'dados':'dado'}`,()=>act({type:'roll',dice:k}),'red',{disabled:off||w.nA-1<k})),B1('Retirada',()=>act({type:'retreat'}),'gray'))
    :h('div',{class:'cmd'},h('span',{},me2?'Estás siendo atacado':'Eres espectador en esta batalla'))));
- drawDice();const fire=w.step==='fire',fall=w.step==='fall';Art.field(f[0],a[0],'#9a8c5e',w.nA,false,fire,fall?w.la:0);Art.field(f[1],d[0],'#8f9a63',w.nD,true,fire,fall?w.ld:0)}
+ drawDice();const fire=w.step==='fire',fall=w.step==='fall';Art.field(f[0],a[0],w.nA,false,fire,fall?w.la:0);Art.field(f[1],d[0],w.nD,true,fire,fall?w.ld:0)}
 function act(a){if(!war||war.sent||!mine())return;clearTimeout(autoTimer);war.sent=true;send(a);if(war?.sent&&!anim)document.querySelectorAll('.cmd button').forEach(b=>b.disabled=true)}
 
 /* ---------- Ventanas ---------- */
@@ -197,7 +199,7 @@ function playerInfo(i){const p=state.players[i],n=Array.isArray(p.cards)?p.cards
   mode!=='client'&&p.alive&&!(mode==='host'&&i===0)&&state.phase!=='over'?btn(p.bot?'Devolver a una persona':'Que juegue la máquina',()=>{p.bot=!p.bot;turnKey='';gate=false;closeModal();changed()}):null)}
 function continents(){const s=state;modal('cont',h('h2',{},'Continentes'),h('p',{},'Quien tiene un continente completo recibe tropas extra al empezar su turno.'),h('table',{},h('tr',{},h('th',{},'Continente'),h('th',{},'Va ganando'),h('th',{},'Bonus')),E.CONT.map(k=>{const L=E.byCont[k],c=s.players.map((_,p)=>L.filter(i=>s.owner[i]===p).length),m=Math.max(...c);return h('tr',{},h('td',{},MAP.continents[k].name),h('td',{},`${s.players[c.indexOf(m)].name} ${m}/${L.length}`),h('td',{},'+'+MAP.continents[k].bonus))})))}
 function rules(){modal('rules',h('h2',{},'¿Cómo jugar?'),h('ul',{},...[['Inicio','los territorios se reparten al azar. Con 2, 3 o 4 jugadores recibes 40, 35 o 30 tropas y colocas las que sobran.'],['Colocación','recibes 1 tropa por cada 3 territorios (mínimo 3), más el bonus de tus continentes y el cambio de cartas.'],['Ataque','toca un territorio tuyo con dos tropas o más y luego un vecino enemigo. Los dados se tiran solos; con «Parar auto-ataque» eliges atacar con 3, 2 o 1 dados.'],['Dados','se compara el mayor de cada uno y luego el segundo. El que gana pasa al centro y el otro pierde una tropa; el empate lo gana quien defiende.'],['Conquista','decides cuántas tropas pasan al territorio, mínimo una.'],['Fortificación','mueve tropas una sola vez entre territorios tuyos conectados.'],['Cartas','una por turno si conquistaste algo. Los cambios dan 4, 6, 8, 10, 15, 20 y así hasta 60 tropas. Con cinco cartas es obligatorio.'],['Final','gana quien elimine a todos o tenga más territorios al acabarse los turnos.']].map(([a,b])=>h('li',{},h('b',{},a+': '),b))))}
-function winner(){if($('#modal').dataset.k!=='win'){Sound.play('victoria',3000);const w=state.winner.map(p=>state.players[p].name);Voice.say(!w.length?'Empate':w.length>1?`Ganaron ${w.join(' y ')}`:`${w[0]} ganó la partida`,true)}const r=E.ranking(state),w=state.winner.map(p=>state.players[p].name);modal('win',h('h2',{},!w.length?'Empate':w.length>1?`Ganaron ${w.join(' y ')}`:`Ganó ${w[0]}`),h('table',{},h('tr',{},h('th',{},'Jugador'),h('th',{},'Territorios'),h('th',{},'Tropas')),r.map(g=>h('tr',{},h('td',{},g.ps.map(p=>state.players[p].name).join(' y ')),h('td',{},g.n),h('td',{},g.a)))),btn('Volver al inicio',leave,'main'))}
+function winner(){if($('#modal').dataset.k!=='win'){Sound.play('victoria',3000);const w=state.winner.map(who);Voice.say(!w.length?'Empate':[...w.flatMap((x,i)=>i?['y',x]:[x]),w.length>1?'ganan la partida':'gana la partida'],true)}const r=E.ranking(state),w=state.winner.map(p=>state.players[p].name);modal('win',h('h2',{},!w.length?'Empate':w.length>1?`Ganaron ${w.join(' y ')}`:`Ganó ${w[0]}`),h('table',{},h('tr',{},h('th',{},'Jugador'),h('th',{},'Territorios'),h('th',{},'Tropas')),r.map(g=>h('tr',{},h('td',{},g.ps.map(p=>state.players[p].name).join(' y ')),h('td',{},g.n),h('td',{},g.a)))),btn('Volver al inicio',leave,'main'))}
 const soundBtn=()=>{const t=()=>Sound.on?'Quitar sonido':'Activar sonido',b=btn(t(),()=>{Sound.toggle();b.textContent=t()});return b};
 const voiceBtn=()=>{const t=()=>Voice.on?'Quitar voces':'Activar voces',b=btn(t(),()=>{Voice.toggle();b.textContent=t()});return b};
 addEventListener('click',e=>{if(e.target.closest?.('button'))Sound.play('boton')},true);
@@ -207,11 +209,11 @@ function leave(){scanning=false;clearTimeout(botTimer);clearShow();if(mode==='ho
 /* ---------- Pantallas de inicio ---------- */
 const show=(...k)=>{$('#screen').hidden=false;$('#screen').replaceChildren(h('div',{class:'box'},...k))};
 const back=()=>btn('Volver',leave,'plain');
-const opts={map:'mundial',turns:10,clock:60,teams:false,...store.get('mesa2',{})};const maxP=()=>opts.map==='clasico'?4:6;
-const pickOpt=(t,k,list,f)=>h('label',{},t,h('select',{onchange:e=>{opts[k]=list[e.target.selectedIndex][0];store.set('mesa2',opts);f?.()}},list.map(([v,x])=>h('option',{selected:opts[k]===v},x))));
-const table=(n,f)=>[h('div',{class:'two'},pickOpt('Mapa','map',[['mundial','Mundial por países (117)'],['clasico','Clásico (42)'],['paises','Todos los países (199)']],f),pickOpt('Límite de turnos','turns',[[5,'5'],[10,'10'],[20,'20'],[0,'Conquista global']]),pickOpt('Tiempo por turno','clock',[[30,'30 segundos'],[40,'40 segundos'],[60,'60 segundos'],[120,'2 minutos'],[0,'Sin límite']]),
- n===4&&h('label',{class:'check'},h('input',{type:'checkbox',checked:opts.teams,onchange:e=>{opts.teams=e.target.checked;store.set('mesa2',opts)}}),'En parejas (1 y 3 contra 2 y 4)'))];
-function play(){$('#screen').hidden=true;setMap(state.map);$('#side').hidden=false;turnKey='';clearShow();prev={turn:-1,phase:'',v:-1};if(state.v===0)startDeal();changed();fit();if(MAP.dense&&innerWidth<=innerHeight)focus(T.findIndex(t=>t.c==='col'),cam.z*1.35);if(!MAP.classic)focus(state.owner.indexOf(mode==='local'?Math.max(0,state.players.findIndex(p=>!p.bot)):me))}
+const opts={map:'paises',turns:10,clock:60,teams:false,...store.get('mesa3',{})};const maxP=()=>opts.map==='clasico'?4:6;
+const pickOpt=(t,k,list,f)=>h('label',{},t,h('select',{onchange:e=>{opts[k]=list[e.target.selectedIndex][0];store.set('mesa3',opts);f?.()}},list.map(([v,x])=>h('option',{selected:opts[k]===v},x))));
+const table=(n,f)=>[h('div',{class:'two'},pickOpt('Mapa','map',[['paises','Todos los países (202)'],['mundial','Mundial agrupado (117)'],['clasico','Clásico (42)']],f),pickOpt('Límite de turnos','turns',[[5,'5'],[10,'10'],[20,'20'],[0,'Conquista global']]),pickOpt('Tiempo por turno','clock',[[30,'30 segundos'],[40,'40 segundos'],[60,'60 segundos'],[120,'2 minutos'],[0,'Sin límite']]),
+ n===4&&h('label',{class:'check'},h('input',{type:'checkbox',checked:opts.teams,onchange:e=>{opts.teams=e.target.checked;store.set('mesa3',opts)}}),'En parejas (1 y 3 contra 2 y 4)'))];
+function play(){$('#screen').hidden=true;setMap(state.map);$('#side').hidden=false;turnKey='';clearShow();prev={turn:-1,phase:'',v:-1};if(state.v===0)startDeal();changed();fit();if(MAP.dense&&innerWidth<=innerHeight)focus(Math.max(0,T.findIndex(t=>t.n==='Colombia')),cam.z*1.35);if(!MAP.classic)focus(state.owner.indexOf(mode==='local'?Math.max(0,state.players.findIndex(p=>!p.bot)):me))}
 // Instalación desde la web
 let installEv=null;const isWeb=/^https?:$/.test(location.protocol),installed=()=>navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e});
@@ -264,7 +266,7 @@ Net.on=e=>{
   if(m.t==='lobby'){lobby={seats:m.seats,bots:m.bots,started:false};drawLobby()}
   if(m.t==='bye'){Net.post({cmd:'stop'});return Net.on({ev:'disconnected',peer:e.peer})}
   if(m.t==='full'){toast('La partida está llena o ya empezó');leave()}if(m.t==='err'){toast(m.msg);if(war)war.sent=false;if(state)refresh()}
-  if(m.t==='state'){const first=!state;state=m.s;me=m.me;deadline=Date.now()+(+m.left||0);if(lobby)lobby.started=true;first?play():refresh()}}};
+  if(m.t==='state'){if(MAPS[m.s?.map]?.terr.length!==m.s?.owner?.length){leave();return toast('Los celulares tienen versiones distintas del juego. Instalen todos la más nueva.')}const first=!state;state=m.s;me=m.me;deadline=Date.now()+(+m.left||0);if(lobby)lobby.started=true;first?play():refresh()}}};
 // Botón «atrás» de Android: true si la app ya lo atendió.
 window.onBack=()=>{if(!$('#modal').hidden){if(!gate)closeModal();return true}if(state){$('#menuBtn').click();return true}if(mode||!$('#screen h1')){leave();return true}return false};
-addEventListener('resize',()=>{resize();if(state)drawBattle()});setMap('mundial');resize();home();render();
+addEventListener('resize',()=>{resize();if(state)drawBattle()});document.documentElement.style.setProperty('--tex',`url(${Art.rough(256,[203,176,122],58,3).toDataURL()})`);setMap('paises');resize();home();render();

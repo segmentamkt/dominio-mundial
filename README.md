@@ -47,6 +47,7 @@ Una persona toca «Crear partida por Bluetooth» y las demás «Unirme por Bluet
 
 - `www`: el juego (mapa, reglas, interfaz). Lo comparten las dos apps.
 - `ios`, `android`: la app de cada sistema y su Bluetooth.
-- `tools`: genera los mapas (`build-tableros.mjs` y `build-map.mjs`) y prueba las reglas (`test-engine.cjs mundial`, `clasico` o `paises`).
+- `tools`: genera los mapas (`build-tableros.mjs`) y prueba las reglas (`test-engine.cjs mundial`, `clasico` o `paises`).
 
 Mapa: Natural Earth (dominio público), mediante world-atlas. El mapa de todos los países incluye los 193 países de la ONU más Vaticano, Palestina, Kosovo, Taiwán, Groenlandia y Sáhara Occidental, para que el tablero quede completo; no es una postura política.
+- `tools/voces.mjs` y `tools/voces.py`: graban la voz del juego en GitHub con [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (licencia Apache 2.0) y la guardan en `www/voces.js`.

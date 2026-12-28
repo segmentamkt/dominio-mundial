@@ -1,5 +1,5 @@
 // node tools/test-engine.cjs [mundial|clasico|paises]
-require('../www/map-mundial.js');require('../www/map-clasico.js');require('../www/map.js');require('../www/engine.js');const assert=require('assert');
+require('../www/map-mundial.js');require('../www/map-clasico.js');require('../www/map-paises.js');require('../www/engine.js');const assert=require('assert');
 const kind=process.argv[2]||'clasico',E=Engines[kind],M=MAPS[kind];let seed=7;const rng=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32};
 M.terr.forEach((t,i)=>t.adj.forEach(j=>assert(i!==j&&M.terr[j].adj.includes(i))));{const q=[0],z=new Set(q);while(q.length)for(const j of M.terr[q.pop()].adj)if(!z.has(j)){z.add(j);q.push(j)}assert.equal(z.size,E.N)}
 const P=n=>Array.from({length:n},(_,i)=>({name:'J'+i,bot:true}));

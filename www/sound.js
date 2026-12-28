@@ -30,10 +30,10 @@ const Sound=(()=>{
   reloj(c,o,t){tone(c,o,t,.22,.045,1250,900,'triangle')},
   boton(c,o,t){tone(c,o,t,.13,.03,720,420,'triangle')},
   victoria(c,o,t){S.marcha(c,o,t);S.marcha(c,o,t+.72);tune(c,o,t,[[G,.18],[C,.18],[E,.18],[g,.36],[E,.18],[g,.8]],.16);tune(c,o,t+.54,[[E,.36],[C,.18],[E,.8]],.09)}};
- function wake(){try{if(!ctx){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ctx=new A();const k=ctx.createDynamicsCompressor();out=ctx.createGain();out.gain.value=.75;out.connect(k);k.connect(ctx.destination)}if(on&&!document.hidden&&ctx.state!=='running')ctx.resume()}catch{ctx=null}}
+ function wake(){try{if(!ctx){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ctx=new A();const k=ctx.createDynamicsCompressor();out=ctx.createGain();out.gain.value=.75;out.connect(k);k.connect(ctx.destination)}if(!document.hidden&&ctx.state!=='running')ctx.resume()}catch{ctx=null}}
  // El celular solo permite sonido después del primer toque.
  for(const e of['pointerdown','pointerup','keydown'])addEventListener(e,wake,true);
  document.addEventListener('visibilitychange',()=>{if(!ctx)return;document.hidden?ctx.suspend():wake()});
  function play(n,gap=60){if(!on||!ctx||ctx.state!=='running'||document.hidden)return;const now=ctx.currentTime;if(now-(last[n]??-9)<gap/1000)return;last[n]=now;try{S[n](ctx,out,now+.01)}catch(e){console.warn('sonido',e)}}
- return{play,S,get on(){return on},toggle(){on=!on;try{localStorage.setItem('sonido',on?'1':'0')}catch{}if(ctx)on?ctx.resume():ctx.suspend();return on}}
+ return{play,S,get ctx(){return ctx},get on(){return on},toggle(){on=!on;try{localStorage.setItem('sonido',on?'1':'0')}catch{}return on}}
 })();
