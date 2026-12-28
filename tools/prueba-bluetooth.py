@@ -2,7 +2,7 @@
 import os, re, subprocess, sys, time, xml.etree.ElementTree as ET
 APK, PKG, HOME = sys.argv[1], 'com.dominio.mundial', os.environ['ANDROID_HOME']
 OUT = 'pantallas'; os.makedirs(OUT, exist_ok=True)
-IMG = 'system-images;android-34;google_apis;x86_64'
+IMG = 'system-images;android-34;default;x86_64'
 sdk = lambda t: next((p for p in (f'{HOME}/cmdline-tools/latest/bin/{t}', f'{HOME}/emulator/{t}', f'{HOME}/platform-tools/{t}') if os.path.exists(p)), t)
 def sh(*a, inp=None, t=300): return subprocess.run(a, input=inp, capture_output=True, text=True, timeout=t)
 subprocess.run(f'yes | {sdk("sdkmanager")} --install "emulator" "platform-tools" "{IMG}" > /dev/null', shell=True, check=True)
@@ -18,7 +18,7 @@ for d in (A, B):
     while adb(d, 'shell', 'getprop', 'sys.boot_completed').strip() != '1':
         if time.time() > end or procs[d].poll() is not None: sys.exit(f'{d} no arrancó')
         time.sleep(3)
-time.sleep(10)
+time.sleep(25)
 def shot(d, n):
     with open(f'{OUT}/{n}-{d[-4:]}.png', 'wb') as f: f.write(subprocess.run([sdk('adb'), '-s', d, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
 def nodes(d):
