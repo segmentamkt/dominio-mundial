@@ -6,15 +6,17 @@ IMG = 'system-images;android-34;google_apis;x86_64'
 sdk = lambda t: next((p for p in (f'{HOME}/cmdline-tools/latest/bin/{t}', f'{HOME}/emulator/{t}', f'{HOME}/platform-tools/{t}') if os.path.exists(p)), t)
 def sh(*a, inp=None, t=300): return subprocess.run(a, input=inp, capture_output=True, text=True, timeout=t)
 subprocess.run(f'yes | {sdk("sdkmanager")} --install "emulator" "platform-tools" "{IMG}" > /dev/null', shell=True, check=True)
+os.environ['ANDROID_AVD_HOME'] = os.path.abspath('avd'); os.makedirs('avd', exist_ok=True)
 A, B = 'emulator-5554', 'emulator-5556'
 adb = lambda d, *a, t=60: sh(sdk('adb'), '-s', d, *a, t=t).stdout
+procs = {}
 for d in (A, B):
     print(sh(sdk('avdmanager'), 'create', 'avd', '-f', '-n', d, '-k', IMG, '-d', 'pixel_5', inp='no\n').stderr[-300:])
-    subprocess.Popen([sdk('emulator'), '-avd', d, '-port', d[-4:], '-no-window', '-no-audio', '-no-snapshot', '-no-boot-anim', '-memory', '2560', '-gpu', 'swiftshader_indirect'], stdout=open(f'{OUT}/{d}.log', 'w'), stderr=subprocess.STDOUT)
+    procs[d] = subprocess.Popen([sdk('emulator'), '-avd', d, '-port', d[-4:], '-no-window', '-no-audio', '-no-snapshot', '-no-boot-anim', '-memory', '2560', '-gpu', 'swiftshader_indirect'], stdout=open(f'{OUT}/{d}.log', 'w'), stderr=subprocess.STDOUT)
 for d in (A, B):
     end = time.time() + 420
     while adb(d, 'shell', 'getprop', 'sys.boot_completed').strip() != '1':
-        if time.time() > end: sys.exit(f'{d} no arrancó')
+        if time.time() > end or procs[d].poll() is not None: sys.exit(f'{d} no arrancó')
         time.sleep(3)
 time.sleep(10)
 def shot(d, n):
