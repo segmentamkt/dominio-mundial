@@ -12,7 +12,7 @@ adb = lambda d, *a, t=60: sh(sdk('adb'), '-s', d, *a, t=t).stdout
 procs = {}
 for d in (A, B):
     print(sh(sdk('avdmanager'), 'create', 'avd', '-f', '-n', d, '-k', IMG, '-d', 'pixel_5', inp='no\n').stderr[-300:])
-    procs[d] = subprocess.Popen([sdk('emulator'), '-avd', d, '-port', d[-4:], '-no-window', '-no-audio', '-no-snapshot', '-no-boot-anim', '-memory', '2560', '-gpu', 'swiftshader_indirect'], stdout=open(f'{OUT}/{d}.log', 'w'), stderr=subprocess.STDOUT)
+    procs[d] = subprocess.Popen([sdk('emulator'), '-avd', d, '-port', d[-4:], '-no-window', *([] if os.environ.get('AUDIO') else ['-no-audio']), '-no-snapshot', '-no-boot-anim', '-memory', '2560', '-gpu', os.environ.get('GPU') or 'swiftshader_indirect'], stdout=open(f'{OUT}/{d}.log', 'w'), stderr=subprocess.STDOUT)
 for d in (A, B):
     end = time.time() + 420
     while adb(d, 'shell', 'getprop', 'sys.boot_completed').strip() != '1':

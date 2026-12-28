@@ -6,6 +6,8 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { include: [{ n: normal, gpu: swiftshader_indirect }, { n: angle, gpu: swangle_indirect }, { n: interna, gpu: guest }] } }
+    env: { GPU: '${{ matrix.gpu }}' }
     steps:
       - uses: actions/checkout@v4
       - run: curl -fsSLO https://github.com/${{ github.repository }}/releases/latest/download/Dominio.apk
@@ -15,4 +17,4 @@ jobs:
       - run: python3 tools/prueba-bluetooth.py Dominio.apk
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: pantallas, path: pantallas }
+        with: { name: 'pantallas-${{ matrix.n }}', path: pantallas }
