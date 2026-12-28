@@ -1,4 +1,6 @@
 {
+  "regions": ["iad1"],
+  "functions": { "api/juego.js": { "maxDuration": 300 } },
   "redirects": [
     { "source": "/descargar", "destination": "https://github.com/segmentamkt/dominio-mundial/releases/latest/download/Dominio.apk", "permanent": false }
   ]

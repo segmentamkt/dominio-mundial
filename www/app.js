@@ -4,7 +4,8 @@ const WEB='https://dominio-mundial.vercel.app/';
 const APK='https://github.com/segmentamkt/dominio-mundial/releases/latest/download/Dominio.apk';
 const TYPES=['Infantería','Caballería','Artillería','Comodín'],SAVE='partida3';
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
-const myId=(Net.kind==='simulado'?null:store.get('id'))||(()=>{const i=Date.now().toString(36)+Math.random().toString(36).slice(2,8);store.set('id',i);return i})();
+const myId=(Net.kind==='simulado'||/^localhost$/.test(location.hostname)&&/otro/.test(location.search)?null:store.get('id'))||(()=>{const i=Date.now().toString(36)+Math.random().toString(36).slice(2,8);store.set('id',i);return i})();
+const online=Net.kind==='internet';
 let mode=null,state=null,me=0,sel=null,dst=null,lobby=null,hostPeer=null,botTimer=null,peers={},found={};
 let E,MAP,T,G,byArea,contP,decor,art,tan;
 let anim=false,deal=null,placing=null,mvKey='',autoTimer=null,auto=true; // batalla en curso, reparto inicial y selector de tropas
@@ -91,10 +92,12 @@ function zoomAt(x,y,k){const wx=(x-CX())/cam.z+cam.x,wy=(y-CY())/cam.z+cam.y;cam
 const cur=()=>state.players[state.turn],humans=()=>state.players.filter(p=>!p.bot&&p.alive).length;
 let gate=false; // en un solo celular con varias personas: espera a que lo reciba el siguiente
 const mine=()=>state&&state.phase!=='over'&&!cur().bot&&!gate&&(mode==='local'||state.turn===me);
-function send(a){if(!mine())return;if(mode==='client')return Net.send(hostPeer,{t:'act',a});const e=E.apply(state,state.turn,a);if(e)return toast(e);changed()}
+function send(a){if(!mine())return;if(mode==='client'){const m={t:'act',a,n:++actN};if(online)pend.push({m,t:Date.now()});return Net.send(hostPeer,m)}const e=E.apply(state,state.turn,a);if(e)return toast(e);changed()}
 let deadline=0,turnKey='';
+let lastTick=Date.now();
 function clockCheck(){if(!state||mode==='client')return;const k=`${state.turn}/${state.round}/${state.phase==='setup'}`;if(k!==turnKey){turnKey=k;deadline=Date.now()+state.clock*1000+(deal?DEAL:0);if(mode==='local'&&!cur().bot&&humans()>1&&state.phase!=='over'){gate=true;deal?setTimeout(()=>state&&gate&&passPhone(),DEAL):passPhone()}}}
-setInterval(()=>{if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot){const x=gate?'':Math.max(0,Math.min(state.clock,Math.ceil((deadline-Date.now())/1000)))+' s';if(e.textContent!==x){e.textContent=x;const n=parseInt(x);if(n<=10&&n>0&&mine()&&!anim){Sound.play('reloj');if(n===10)Voice.say('Quedan diez segundos')}}}if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
+setInterval(()=>{const gap=Date.now()-lastTick;lastTick+=gap;if(gap>3000&&mode!=='client'){deadline+=gap;for(const p in heard)heard[p]+=gap} // el celular estuvo dormido: ese tiempo no cuenta
+ if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot){const x=gate?'':Math.max(0,Math.min(state.clock,Math.ceil((deadline-Date.now())/1000)))+' s';if(e.textContent!==x){e.textContent=x;const n=parseInt(x);if(n<=10&&n>0&&mine()&&!anim){Sound.play('reloj');if(n===10)Voice.say('Quedan diez segundos')}}}if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
 function passPhone(){modal('gate',h('h2',{},`Turno de ${cur().name}`),h('p',{},'Pásale el celular. El tiempo empieza al tocar el botón.'),btn('Empezar turno',()=>{gate=false;deadline=Date.now()+state.clock*1000;closeModal();refresh()},'main'))}
 // Ritmo del original: espera, giran los dados, pelean y quedan unos segundos para parar o retirarse.
 const T_FIRST=1900,T_SPIN=560,T_FIRE=420,T_FALL=480,T_NEXT=1750,T_ROLL=T_SPIN+T_FIRE+T_FALL;
@@ -102,7 +105,7 @@ const boring=b=>state.players[b.p??state.turn].bot&&state.players[b.q].bot; // m
 let clockV=-1;
 function changed(){clockCheck();if(mode!=='client'){const l=state.last;
   if(state.v!==clockV){clockV=state.v;if(l?.type==='battle')deadline+=T_ROLL+(l.end?600:T_NEXT);else if(l?.type==='attack')deadline+=T_FIRST} // la batalla no gasta el tiempo del turno
-  if(state.phase==='over')store.del(SAVE);else store.set(SAVE,{mode,state,seats:lobby?.seats});if(mode==='host')broadcast();clearTimeout(botTimer);
+  if(state.phase==='over')store.del(SAVE);else store.set(SAVE,{mode,state,seats:lobby?.seats,code:lobby?.code});if(mode==='host')broadcast();clearTimeout(botTimer);
   if(state.phase!=='over'&&cur().bot){const fight=state.battle||(l?.type==='battle'&&l),seen=fight&&!boring(fight);
    const d=deal?DEAL+500:state.phase==='battle'?(seen?(state.battle.A.length?T_ROLL+T_NEXT:T_FIRST):90):l?.type==='battle'&&seen?T_ROLL+2400:state.phase==='setup'?60:320;
    botTimer=setTimeout(()=>{const e=E.apply(state,state.turn,E.bot(state));if(e)console.error('bot',e);changed()},d)}}
@@ -213,7 +216,7 @@ const soundBtn=()=>{const t=()=>Sound.on?'Quitar sonido':'Activar sonido',b=btn(
 const voiceBtn=()=>{const t=()=>Voice.on?'Quitar voces':'Activar voces',b=btn(t(),()=>{Voice.toggle();b.textContent=t()});return b};
 addEventListener('click',e=>{if(e.target.closest?.('button'))Sound.play('boton')},true);
 $('#menuBtn').onclick=()=>modal('menu',h('h2',{},'Partida'),btn('Continentes',continents),btn('Ver tablero completo',()=>{cam.z=0;cam.x=MAP.W/2;cam.y=(MAP.top+MAP.bot)/2;clampCam();closeModal()}),btn('¿Cómo jugar?',rules),soundBtn(),voiceBtn(),btn(mode==='client'?'Salir de la partida':'Guardar y salir',leave,'red'));
-function leave(){scanning=false;clearTimeout(botTimer);clearShow();if(mode==='host')Net.bye(Object.keys(peers));else if(mode==='client')Net.post({cmd:'stop'});mode=null;state=null;lobby=null;hostPeer=null;peers={};sel=dst=null;gate=false;turnKey='';prev={turn:-1,phase:'',v:-1};closeModal();$('#side').hidden=true;fit();home()}
+function leave(){scanning=false;clearTimeout(botTimer);clearShow();if(mode==='host')Net.bye(Object.keys(peers));else if(mode==='client')online&&hostPeer?Net.bye([hostPeer]):Net.post({cmd:'stop'});if(mode==='host'||state||lobby)store.del('sala');mode=null;pend=[];heard={};acks={};away.clear();line();awake(false);state=null;lobby=null;hostPeer=null;peers={};sel=dst=null;gate=false;turnKey='';prev={turn:-1,phase:'',v:-1};closeModal();$('#side').hidden=true;fit();home()}
 
 /* ---------- Pantallas de inicio ---------- */
 const show=(...k)=>{$('#screen').hidden=false;$('#screen').replaceChildren(h('div',{class:'box'},...k))};
@@ -222,29 +225,29 @@ const opts={map:'paises',turns:10,clock:60,teams:false,...store.get('mesa3',{})}
 const pickOpt=(t,k,list,f)=>h('label',{},t,h('select',{onchange:e=>{opts[k]=list[e.target.selectedIndex][0];store.set('mesa3',opts);f?.()}},list.map(([v,x])=>h('option',{selected:opts[k]===v},x))));
 const table=(n,f)=>[h('div',{class:'two'},pickOpt('Mapa','map',[['paises','Todos los países (202)'],['mundial','Mundial agrupado (117)'],['clasico','Clásico (42)']],f),pickOpt('Límite de turnos','turns',[[5,'5'],[10,'10'],[20,'20'],[0,'Conquista global']]),pickOpt('Tiempo por turno','clock',[[30,'30 segundos'],[40,'40 segundos'],[60,'60 segundos'],[120,'2 minutos'],[0,'Sin límite']]),
  n===4&&h('label',{class:'check'},h('input',{type:'checkbox',checked:opts.teams,onchange:e=>{opts.teams=e.target.checked;store.set('mesa3',opts)}}),'En parejas (1 y 3 contra 2 y 4)'))];
-function play(){$('#screen').hidden=true;setMap(state.map);$('#side').hidden=false;turnKey='';clearShow();prev={turn:-1,phase:'',v:-1};if(state.v===0)startDeal();changed();fit();if(MAP.dense&&innerWidth<=innerHeight)focus(Math.max(0,T.findIndex(t=>t.n==='Colombia')),cam.z*1.35);if(!MAP.classic)focus(state.owner.indexOf(mode==='local'?Math.max(0,state.players.findIndex(p=>!p.bot)):me))}
+function play(){$('#screen').hidden=true;if(online&&mode!=='local'){store.del('sala');awake(true)}setMap(state.map);$('#side').hidden=false;turnKey='';clearShow();prev={turn:-1,phase:'',v:-1};if(state.v===0)startDeal();changed();fit();if(MAP.dense&&innerWidth<=innerHeight)focus(Math.max(0,T.findIndex(t=>t.n==='Colombia')),cam.z*1.35);if(!MAP.classic)focus(state.owner.indexOf(mode==='local'?Math.max(0,state.players.findIndex(p=>!p.bot)):me))}
 // Instalación desde la web
 let installEv=null;const isWeb=/^https?:$/.test(location.protocol),installed=()=>navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e});
 const installBtn=()=>isWeb&&!installed()&&btn('Agregar a la pantalla de inicio',async()=>{
  if(installEv){const e=installEv;installEv=null;return e.prompt()}
  const ios=/iPhone|iPad/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
- modal(h('h2',{},'Agregar a la pantalla de inicio'),h('ul',{},...(ios?['Abre esta página en Safari.','Toca el botón Compartir.','Elige «Agregar a inicio» y confirma.']:['Abre esta página en Chrome.','Toca el menú de tres puntos.','Elige «Agregar a pantalla principal» o «Instalar app».']).map(t=>h('li',{},t))),h('p',{},'Ábrela una vez desde el ícono con internet. Después funciona sin conexión.'))});
+ modal(h('h2',{},'Agregar a la pantalla de inicio'),h('ul',{},...(ios?['Abre esta página en Safari.','Toca el botón Compartir.','Elige «Agregar a inicio» y confirma.']:['Abre esta página en Chrome.','Toca el menú de tres puntos.','Elige «Agregar a pantalla principal» o «Instalar app».']).map(t=>h('li',{},t))),h('p',{},'Queda como una app, en pantalla completa. Para jugar con amigos necesitas Wi-Fi o datos; contra la máquina, no.'))});
 // Si llega una versión nueva y no hay partida ni formulario abiertos, se recarga para usarla.
 if(isWeb&&navigator.serviceWorker?.controller){let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!done&&!mode&&!state&&!lobby&&!document.querySelector('#screen input')){done=true;location.reload()}})}
-if(isWeb&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(installed()&&!store.get('offline')){store.set('offline',1);toast('Listo para jugar sin internet')}}).catch(e=>console.warn('sin modo offline',e));
-function home(){const s=store.get(SAVE);show(h('h1',{},'Dominio Mundial'),h('p',{},'Estrategia, tropas y dados: conquista el mundo.'),
- s&&btn(s.mode==='host'?'Continuar partida Bluetooth':'Continuar partida',()=>{mode=s.mode;state=s.state;me=0;if(mode==='host'){lobby={seats:s.seats||[],started:true};Net.post({cmd:'host',name:clean(state.players[0].name)})}play()},'main'),
- Net.kind!=='none'&&btn('Crear partida por Bluetooth',hostSetup,s?'':'main'),Net.kind!=='none'&&btn('Unirme por Bluetooth',()=>joinSetup()),btn('Jugar en este celular',localSetup,Net.kind==='none'&&!s?'main':''),installBtn(),Net.kind==='none'&&!/iPhone|iPad|iPod/.test(navigator.userAgent)&&btn('Descargar para Android con Bluetooth',()=>{location.href=APK}),btn('¿Cómo jugar?',rules,'plain'))}
+if(isWeb&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(installed()&&!store.get('offline')){store.set('offline',1);toast('Juego guardado en tu celular')}}).catch(e=>console.warn('sin modo offline',e));
+function home(){const s=store.get(SAVE);if(online&&/^#partida/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);show(h('h1',{},'Dominio Mundial'),h('p',{},'Estrategia, tropas y dados: conquista el mundo.'),
+ s&&btn(s.mode==='host'?online?'Continuar partida con amigos':'Continuar partida Bluetooth':'Continuar partida',()=>{mode=s.mode;state=s.state;me=0;if(mode==='host'){lobby={seats:s.seats||[],started:true};if(online)lobby.code=s.code||newCode();Net.post({cmd:'host',name:clean(state.players[0].name),code:lobby.code})}play()},'main'),online&&backRoom(),
+ online&&btn('Crear partida con amigos',hostSetup,s?'':'main'),online&&btn('Entrar con código',()=>joinOnline()),!online&&Net.kind!=='none'&&btn('Crear partida por Bluetooth',hostSetup,s?'':'main'),!online&&Net.kind!=='none'&&btn('Unirme por Bluetooth',()=>joinSetup()),btn('Jugar en este celular',localSetup,Net.kind==='none'&&!s?'main':''),installBtn(),btn('¿Cómo jugar?',rules,'plain'),isWeb&&/Android/.test(navigator.userAgent)&&btn('Sin internet: app con Bluetooth',()=>{location.href=APK},'plain'))}
 function localSetup(){let ps=[{name:store.get('name','Jugador 1'),bot:false},{name:'Máquina 1',bot:true},{name:'Máquina 2',bot:true}];
  const paint=()=>{ps.length=Math.min(ps.length,maxP());show(h('h2',{},'Opciones de mesa'),...ps.map((p,i)=>h('div',{class:'p-row'},dot(i),h('input',{type:'text',value:p.name,maxLength:14,'aria-label':'Nombre',oninput:e=>p.name=e.target.value}),h('select',{'aria-label':'Tipo',onchange:e=>p.bot=e.target.value==='1'},h('option',{value:'0',selected:!p.bot},'Persona'),h('option',{value:'1',selected:p.bot},'Máquina')),btn('×',()=>{ps.splice(i,1);paint()},'plain',{disabled:ps.length<3,'aria-label':'Quitar jugador'}))),
   ps.length<maxP()&&btn('Agregar jugador',()=>{ps.push({name:'Jugador '+(ps.length+1),bot:false});paint()}),...table(ps.length,paint),btn('Empezar',()=>{mode='local';me=0;state=Engines[opts.map].create(ps.map((p,i)=>({name:clean(p.name,'Jugador '+(i+1)),bot:p.bot,color:i})),opts);play()},'main'),back())};paint()}
 const nameField=()=>h('label',{},'Tu nombre',h('input',{id:'name',type:'text',maxLength:14,value:store.get('name','')}));
 const takeName=()=>{const n=clean($('#name').value);store.set('name',n);return n};
 const noBt=()=>Net.kind==='simulado'&&h('p',{class:'bad'},'Estás en el navegador: la conexión es simulada entre pestañas. El Bluetooth funciona en la app.');
-function hostSetup(){show(h('h2',{},'Crear partida por Bluetooth'),nameField(),noBt(),btn('Abrir partida',()=>{const n=takeName();mode='host';me=0;lobby={seats:[{id:myId,name:n}],bots:0,started:false,code:newCode()};Net.post({cmd:'host',name:n});drawLobby()},'main'),back())}
-function drawLobby(){if(!lobby||lobby.started)return;const host=mode==='host';if(host)lobby.bots=Math.max(0,Math.min(lobby.bots,maxP()-lobby.seats.length));const n=lobby.seats.length+lobby.bots;
- show(h('h2',{},host?'Esperando jugadores':'Estás en la partida'),h('p',{},host?`Los demás abren la app y tocan «Unirme por Bluetooth». Máximo ${maxP()} en este mapa.`:'Empieza cuando quien la creó lo decida.'),host&&btn('Invitar jugadores',inviteModal,'green'),
+function hostSetup(){show(h('h2',{},online?'Crear partida con amigos':'Crear partida por Bluetooth'),nameField(),noBt(),btn('Abrir partida',()=>{const n=takeName();mode='host';me=0;lobby={seats:[{id:myId,name:n}],bots:0,started:false,code:newCode()};Net.post({cmd:'host',name:n,code:lobby.code});drawLobby();if(online)inviteModal()},'main'),back())}
+function drawLobby(){if(!lobby||lobby.started)return;const host=mode==='host';if(host&&online)store.set('sala',{host:true,lobby,t:Date.now()});if(host)lobby.bots=Math.max(0,Math.min(lobby.bots,maxP()-lobby.seats.length));const n=lobby.seats.length+lobby.bots;
+ show(h('h2',{},host?'Esperando jugadores':'Estás en la partida'),h('p',{},host?online?`Muéstrales el código QR o envíales el enlace. Máximo ${maxP()} en este mapa.`:`Los demás abren la app y tocan «Unirme por Bluetooth». Máximo ${maxP()} en este mapa.`:'Empieza cuando quien la creó lo decida.'),host&&btn('Invitar jugadores',inviteModal,'green'),online&&h('p',{class:'code'},'Partida ',h('strong',{},host?lobby.code:room)),
  ...lobby.seats.map((s,i)=>h('div',{class:'row'},dot(i),s.name)),...Array.from({length:lobby.bots},(_,i)=>h('div',{class:'row'},dot(lobby.seats.length+i),`Máquina ${i+1}`)),
  host&&h('div',{class:'row'},btn('Agregar máquina',()=>{lobby.bots++;sendLobby()},'grow',{disabled:n>=maxP()}),btn('Quitar máquina',()=>{lobby.bots--;sendLobby()},'grow',{disabled:!lobby.bots})),
  ...(host?table(n,sendLobby):[]),host&&btn('Empezar',()=>{lobby.started=true;state=Engines[opts.map].create([...lobby.seats.map((s,i)=>({name:s.name,color:i})),...Array.from({length:lobby.bots},(_,i)=>({name:'Máquina '+(i+1),bot:true,color:lobby.seats.length+i}))],opts);play()},'main',{disabled:n<2||n>maxP()}),back())}
@@ -252,12 +255,12 @@ function drawLobby(){if(!lobby||lobby.started)return;const host=mode==='host';if
 /* ---------- Invitaciones ---------- */
 // Cada partida tiene su clave: el enlace y el QR llevan el nombre de quien la crea y esa clave.
 const newCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b%31]).join('');
-const inviteURL=()=>`${WEB}#invita=${encodeURIComponent(lobby.seats[0].name)}.${lobby.code}`;
+const inviteURL=()=>`${WEB}#${online?'partida':'invita'}=${encodeURIComponent(lobby.seats[0].name)}.${lobby.code}`;
 const parseInvite=t=>{const m=/^(.*?)(?:\.([A-Z2-9]{5}))?$/s.exec(t||'');return{de:m[1]?clean(m[1]):'',code:m[2]||''}};
 function qrCode(){const q=QR(inviteURL()),n=q.length,c=h('canvas',{class:'qr',width:n+8,height:n+8,role:'img','aria-label':'Código QR de esta partida'}),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,n+8,n+8);x.fillStyle='#000';q.forEach((v,a)=>v.forEach((d,i)=>d&&x.fillRect(i+4,a+4,1,1)));return c}
-async function invite(){const text=`Te invito a jugar Dominio Mundial conmigo. Abre este enlace en tu Android y acerca el celular: ${inviteURL()}`;
+async function invite(){const text=online?`Te invito a jugar Dominio Mundial conmigo. Abre este enlace y entras de una vez, sin instalar nada: ${inviteURL()}`:`Te invito a jugar Dominio Mundial conmigo. Abre este enlace en tu Android y acerca el celular: ${inviteURL()}`;
  if(Net.kind==='bluetooth')return Net.post({cmd:'invite',text});try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);toast('Invitación copiada')}}catch(e){if(e.name!=='AbortError')toast('No se pudo compartir')}}
-function inviteModal(){modal('invite',h('h2',{},'Invitar jugadores'),h('p',{},'Este código es solo de esta partida. Tu amigo lo lee con la cámara, instala el juego si no lo tiene y entra.'),qrCode(),h('p',{class:'code'},'Partida ',h('strong',{},lobby.code)),btn('Enviar enlace',invite,'main'),
+function inviteModal(){if(online)return modal('invite',h('h2',{},'Invitar jugadores'),h('p',{},'Tu amigo lee este código con la cámara y entra a tu partida, sin instalar nada. Sirve en iPhone y Android.'),qrCode(),h('p',{class:'code'},'Partida ',h('strong',{},lobby.code)),btn('Enviar enlace',invite,'main'),h('p',{},'Cada uno usa su Wi-Fi o sus datos. Todos deben entrar antes de que toques «Empezar».'));modal('invite',h('h2',{},'Invitar jugadores'),h('p',{},'Este código es solo de esta partida. Tu amigo lo lee con la cámara, instala el juego si no lo tiene y entra.'),qrCode(),h('p',{class:'code'},'Partida ',h('strong',{},lobby.code)),btn('Enviar enlace',invite,'main'),
  window.AndroidBT&&btn('Pasar el juego sin internet',()=>Net.post({cmd:'app'})),window.AndroidBT&&h('p',{},'Para otro Android sin datos: elige Quick Share, acepta en el otro celular e instala.'),h('p',{},'Deben estar cerca y entrar antes de que toques «Empezar».'))}
 // Página que ve el invitado al abrir el enlace en el navegador.
 function invitePage(raw){const{de,code}=parseInvite(raw),ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),droid=/Android/.test(navigator.userAgent),out=()=>{history.replaceState(null,'',location.pathname);home()};
@@ -267,7 +270,7 @@ function invitePage(raw){const{de,code}=parseInvite(raw),ios=/iPhone|iPad|iPod/.
 let invitedBy=null,inviteCode='',tried=new Set();
 // El juego ya instalado se abrió desde una invitación.
 window.invited=de=>{if(state||lobby)return toast('Sal de la partida actual para aceptar la invitación');if(mode)leave();closeModal();const v=parseInvite(de);joinSetup(v.de,v.code);if(store.get('name',''))search()};
-function start(){let m=null;try{m=decodeURIComponent(location.hash).match(/^#(invita|unirme)(?:=(.*))?$/)}catch{}if(!m)return home();if(m[1]==='unirme'&&!isWeb){history.replaceState(null,'',location.href.split('#')[0]);return invited(m[2]||'')}if(m[1]==='invita'&&isWeb)return invitePage(m[2]);home()}
+function start(){let m=null;try{m=decodeURIComponent(location.hash).match(/^#(invita|unirme|partida)(?:=(.*))?$/)}catch{}if(!m)return home();if(m[1]==='unirme'&&!isWeb){history.replaceState(null,'',location.href.split('#')[0]);return invited(m[2]||'')}if(m[1]==='invita'&&isWeb)return invitePage(m[2]);if(m[1]==='partida'&&online)return joinOnline(m[2]||'');home()}
 addEventListener('hashchange',()=>{if(isWeb&&!state&&!lobby&&!mode)start()});
 const joinHost=(id,n,code='')=>{scanning=false;joinCode=code;trying=id;show(h('h2',{},'Conectando'),h('p',{},`Entrando a la partida de ${n}.`),back());Net.post({cmd:'connect',id})};
 let joinCode='',trying=null;
@@ -278,23 +281,57 @@ let scanning=false;
 function search(){mode='client';scanning=true;found={};hostPeer=null;Net.post({cmd:'scan'});drawFound()}
 function drawFound(){const inv=Object.entries(found).find(([id,n])=>sameHost(n)&&!tried.has(id));if(inv)return joinHost(...inv,inviteCode);const l=Object.entries(found);show(h('h2',{},'Partidas cercanas'),h('p',{},l.length?'Toca una para entrar.':'Buscando. Acerca los celulares y revisa que el Bluetooth esté encendido.'),...l.map(([id,n])=>btn(`Partida de ${n}`,()=>joinHost(id,n))),back())}
 
+/* ---------- Partidas por internet ---------- */
+// El anfitrión lleva la partida; el servidor solo reparte mensajes. Cada 3 s los invitados saludan y así se nota quién falta y se repone lo perdido.
+let actN=0,pend=[],heard={},acks={},joinId=myId,joined=0,slow=false,room='',hostName='',lineOk=true;const away=new Set(),fresh12=t=>Date.now()-t<432e5;
+const line=t=>{let e=$('#line');if(!e){e=h('div',{id:'line',role:'status'});document.body.append(e)}e.textContent=t||'';e.hidden=!t};
+let lock=null;function awake(on){if(!on){lock?.release?.().catch(()=>{});lock=null}else if(navigator.wakeLock&&!document.hidden)navigator.wakeLock.request('screen').then(l=>{if(mode)lock=l;else l.release()}).catch(()=>{})}
+function backRoom(){const s=store.get('sala');if(!s||!fresh12(s.t))return;if(s.host)return s.lobby&&btn('Volver a la sala de espera',()=>{mode='host';me=0;lobby={...s.lobby,started:false};Net.post({cmd:'host',code:lobby.code});drawLobby()},'green');return btn(`Volver a la partida${s.de?' de '+s.de:''}`,()=>enter(s.code,s.de),'green')}
+function joinOnline(raw){const v=parseInvite(raw),known=store.get('sala');if(v.code&&!known?.host&&known?.code===v.code&&fresh12(known.t)&&store.get('name',''))return enter(v.code,v.de);
+ const go=()=>{const c=v.code||$('#code').value.toUpperCase().replace(/[^A-Z2-9]/g,'');if(c.length!==5)return toast('El código tiene 5 letras o números');takeName();enter(c,v.de)};
+ show(h('h1',{},'Dominio Mundial'),h('h2',{},v.de?`${v.de} te invitó a jugar`:'Entrar a una partida'),nameField(),!v.code&&h('label',{},'Código de la partida',h('input',{id:'code',type:'text',maxLength:7,autocomplete:'off',autocapitalize:'characters',spellcheck:false})),btn('Entrar a la partida',go,'main'),back())}
+function enter(code,de=''){mode='client';room=code;hostName=de||'quien creó la partida';joinId=myId;hostPeer='host';pend=[];heard={};joined=Date.now();slow=false;lobby=null;store.set('sala',{code,de,t:joined});waiting();Net.post({cmd:'join',code})}
+function waiting(late){show(h('h2',{},'Entrando a la partida'),h('p',{},late?`Todavía no responde ${hostName}. Revisa el código; quien creó la partida debe tener el juego abierto en la pantalla. Sigo intentando.`:`Conectando con ${hostName}.`),late&&h('p',{class:'code'},'Partida ',h('strong',{},room)),back())}
+const askIn=()=>Net.send('host',{t:'join',id:joinId,name:store.get('name','Jugador'),code:room});
+function beat(){if(!online||!mode||mode==='local')return;const now=Date.now();
+ if(mode==='client'){if(!lobby&&!state){askIn();if(now-joined>8000&&!slow){slow=true;waiting(true)}return}Net.send('host',{t:'ping',v:state?state.v:-1});for(const a of pend)if(now-a.t>2500){a.t=now;Net.send('host',a.m)}
+  line(!lineOk?'Sin conexión. Reconectando.':now-(heard.host||now)>10000?`Esperando a ${hostName}: debe tener el juego abierto`:'');return}
+ line(lineOk?'':'Sin conexión. Reconectando.');if(!lineOk)return;
+ for(const p in peers){const q=now-(heard[p]??=now);if(!lobby.started){if(q>45000)Net.on({ev:'disconnected',peer:p})}else if(q>14000&&!away.has(p)){away.add(p);const i=lobby.seats.findIndex(s=>s.id===peers[p]);if(i>0)toast(`${lobby.seats[i].name} se desconectó. Puede volver a entrar.`)}}}
+setInterval(beat,3000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden||!online||!mode||mode==='local')return;Net.post({cmd:'wake',fresh:true});if(state)awake(true)});
+// Devuelve true si el aviso era solo de la conexión por internet.
+function netEvent(e){if(e.ev==='line'){lineOk=e.ok;if(e.ok&&mode==='host'&&state)broadcast();beat();return true}
+ if(e.ev==='closed'){if(!mode)return true;const full=e.code===4002;leave();toast(full?'La partida está llena':'Esta partida se abrió en otra pestaña o celular');return true}
+ if(e.ev!=='message')return;heard[e.peer]=Date.now();let m;try{m=JSON.parse(e.data)}catch{return true}if(!m||typeof m!=='object')return true;
+ if(mode==='host'&&lobby){if(away.delete(e.peer)){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]);if(i>0)toast(`${lobby.seats[i].name} volvió`)}
+  if(m.t==='join'&&m.id===lobby.seats[0].id)return Net.send(e.peer,{t:'mismo'}),true;
+  if(m.t==='bye'){Net.on({ev:'disconnected',peer:e.peer});return true}
+  if(m.t==='ping'){if(!peers[e.peer])Net.send(e.peer,{t:'quien'});else if(state){if(m.v!==state.v)sendState(e.peer);else Net.send(e.peer,{t:'pong'})}else Net.send(e.peer,lobbyMsg());return true}
+  if(m.t==='act'&&peers[e.peer]){if(!(m.n>(acks[e.peer]||0))){if(state)sendState(e.peer);return true}acks[e.peer]=m.n}}
+ if(mode==='client'&&e.peer==='host'){if(m.t==='mismo'){joinId=myId+'b';askIn();return true}if(m.t==='quien'){askIn();return true}if(m.t==='pong')return true;if(m.t==='doble'){Net.post({cmd:'stop'});hostPeer=null;leave();toast('Abriste esta partida en otra pestaña');return true}
+  if(m.t==='lobby'&&lobby&&!state&&JSON.stringify([m.seats,m.bots])===JSON.stringify([lobby.seats,lobby.bots]))return true;
+  if(m.t==='lobby'&&m.seats?.[0])hostName=clean(m.seats[0].name);if(m.k!=null){const n=pend.length;pend=pend.filter(a=>a.m.n>m.k);if(n&&!pend.length&&war)war.sent=false}
+  if(m.t==='state'){if(state&&m.s?.v<state.v)return true;if(m.s?.players?.[0])hostName=clean(m.s.players[0].name)}}}
+
 /* ---------- Mensajes entre celulares ---------- */
-function sendLobby(){const m={t:'lobby',seats:lobby.seats.map(s=>({name:s.name})),bots:lobby.bots};Object.keys(peers).forEach(p=>Net.send(p,m));drawLobby()}
-function sendState(p){const i=lobby.seats.findIndex(s=>s.id===peers[p]);if(i>0)Net.send(p,{t:'state',me:i,left:Math.max(0,deadline-Date.now()),s:E.view(state,i)})}
+const lobbyMsg=()=>({t:'lobby',seats:lobby.seats.map(s=>({name:s.name})),bots:lobby.bots});
+function sendLobby(){const m=lobbyMsg();Object.keys(peers).forEach(p=>Net.send(p,m));drawLobby()}
+function sendState(p){const i=lobby.seats.findIndex(s=>s.id===peers[p]);if(i>0)Net.send(p,{t:'state',k:acks[p],me:i,left:Math.max(0,deadline-Date.now()),s:E.view(state,i)})}
 function broadcast(){Object.keys(peers).forEach(sendState)}
-Net.on=e=>{
+Net.on=e=>{if(online&&netEvent(e))return;
  if(e.ev==='error')return toast(e.msg);
  if(e.ev==='found'&&mode==='client'&&scanning){found[e.id]=clean(e.name);if(!state)drawFound()}
  if(e.ev==='connected'&&mode==='client'){hostPeer=e.peer;Net.send(e.peer,{t:'join',id:myId,name:store.get('name','Jugador'),code:joinCode})}
  if(e.ev==='disconnected'){
-  if(mode==='host'&&peers[e.peer]){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]);delete peers[e.peer];if(!lobby.started){if(i>0)lobby.seats.splice(i,1);sendLobby()}else if(i>0)toast(`${lobby.seats[i].name} se desconectó. Puede volver a entrar.`)}
-  if(mode==='client'){hostPeer=null;state=null;lobby=null;$('#side').hidden=true;clearShow();closeModal();fit();show(h('h2',{},'Se perdió la conexión'),h('p',{},'La partida sigue guardada en el celular que la creó. Vuelve a entrar para continuar.'),btn('Buscar de nuevo',search,'main'),back())}}
+  if(mode==='host'&&peers[e.peer]){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]);delete peers[e.peer];delete heard[e.peer];away.delete(e.peer);if(!lobby.started){if(i>0)lobby.seats.splice(i,1);sendLobby()}else if(i>0)toast(`${lobby.seats[i].name} se desconectó. Puede volver a entrar.`)}
+  if(mode==='client'){hostPeer=null;state=null;lobby=null;$('#side').hidden=true;clearShow();closeModal();fit();show(h('h2',{},'Se perdió la conexión'),h('p',{},'La partida sigue guardada en el celular que la creó. Vuelve a entrar para continuar.'),online?btn('Volver a entrar',()=>enter(room,hostName),'main'):btn('Buscar de nuevo',search,'main'),back())}}
  if(e.ev!=='message')return;let m;try{m=JSON.parse(e.data)}catch{return}if(!m||typeof m!=='object')return;
  if(mode==='host'&&lobby){
   if(m.t==='join'&&typeof m.id==='string'&&m.id!==lobby.seats[0].id){if(m.code&&lobby.code&&m.code!==lobby.code)return Net.send(e.peer,{t:'otra'});let i=lobby.seats.findIndex(s=>s.id===m.id);
-   if(i<0){if(lobby.started||lobby.seats.length+lobby.bots>=maxP())return Net.send(e.peer,{t:'full'});let n=clean(m.name);for(let k=2;lobby.seats.some(s=>s.name===n);k++)n=clean(m.name).slice(0,11)+' '+k;lobby.seats.push({id:m.id.slice(0,40),name:n})}
-   for(const p in peers)if(peers[p]===m.id)delete peers[p];peers[e.peer]=m.id;if(lobby.started)sendState(e.peer);else sendLobby()}
-  if(m.t==='act'&&state&&peers[e.peer]){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]),err=state.players[i]?.bot?'La máquina está jugando por ti':E.apply(state,i,m.a);if(err)Net.send(e.peer,{t:'err',msg:err});else changed()}}
+   if(i<0){if(lobby.started||lobby.seats.length+lobby.bots>=maxP())return Net.send(e.peer,{t:'full'});let n=clean(m.name);for(let k=2;lobby.seats.some(s=>s.name===n);k++)n=clean(m.name).slice(0,11)+' '+k;lobby.seats.push({id:m.id.slice(0,40),name:n});if(online){toast(`${n} entró a la partida`);Sound.play('cartas')}}
+   for(const p in peers)if(peers[p]===m.id&&p!==e.peer){delete peers[p];delete heard[p];away.delete(p);if(online)Net.send(p,{t:'doble'})}peers[e.peer]=m.id;if(lobby.started)sendState(e.peer);else sendLobby()}
+  if(m.t==='act'&&state&&peers[e.peer]){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]),err=state.players[i]?.bot?'La máquina está jugando por ti':E.apply(state,i,m.a);if(err)Net.send(e.peer,{t:'err',msg:err,k:m.n});else changed()}}
  if(mode==='client'&&e.peer===hostPeer){
   if(m.t==='lobby'){lobby={seats:m.seats,bots:m.bots,started:false};drawLobby()}
   if(m.t==='bye'){Net.post({cmd:'stop'});return Net.on({ev:'disconnected',peer:e.peer})}

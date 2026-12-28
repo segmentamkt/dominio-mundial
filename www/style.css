@@ -73,3 +73,7 @@ button.plain,.card,.slots,.plate{text-shadow:none}.slots,.card{background-image:
 
 .qr{display:block;width:min(210px,60vw,46vh);margin:10px auto;image-rendering:pixelated;border-radius:8px;box-shadow:0 2px 6px rgba(40,24,4,.5)}
 .code{text-align:center}.code strong{letter-spacing:.18em;font-size:1.25em}
+
+#line{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;max-width:92vw;padding:8px 14px;border-radius:8px;background:#7a1f14;color:#fff;font:600 14px system-ui,sans-serif;text-align:center;pointer-events:none}
+#line[hidden]{display:none}
+#code{text-transform:uppercase;letter-spacing:.25em;font-weight:700}

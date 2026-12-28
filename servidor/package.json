@@ -1,0 +1,1 @@
+{ "name": "dominio-mundial", "private": true, "type": "module", "engines": { "node": "22.x" }, "dependencies": { "ws": "^8.18.0", "@vercel/functions": "^3.10.0" } }

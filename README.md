@@ -1,6 +1,14 @@
 # Dominio Mundial
 
-Juego de conquista por turnos con tropas y dados, para jugar con amigos por Bluetooth y sin internet.
+Juego de conquista por turnos con tropas y dados, para jugar con amigos desde un enlace (Wi-Fi o datos, iPhone y Android) o por Bluetooth con la app de Android.
+
+## Jugar desde el enlace
+
+1. Abre https://dominio-mundial.vercel.app y toca «Crear partida con amigos».
+2. Muestra el código QR o envía el enlace. Los demás entran sin instalar nada.
+3. Toca «Empezar» cuando estén todos.
+
+El celular que crea la partida la dirige y debe tener el juego abierto. `servidor/api/juego.js` solo reparte mensajes entre los celulares; se publica junto con la web con `tools/publicar.sh`.
 
 - Mundial por países: 117 territorios, 2 a 6 jugadores.
 - Clásico: 42 territorios, 2 a 4 jugadores.
@@ -10,13 +18,13 @@ Juego de conquista por turnos con tropas y dados, para jugar con amigos por Blue
 
 **Android:** [Dominio.apk](https://github.com/segmentamkt/dominio-mundial/releases/latest/download/Dominio.apk). Ábrelo en el celular y permite la instalación.
 
-**iPhone:** la [versión web](https://dominio-mundial.vercel.app) se agrega a la pantalla de inicio y funciona sin internet en un solo celular. Para el Bluetooth hay que instalar la app con Xcode.
+**iPhone:** la [versión web](https://dominio-mundial.vercel.app) se agrega a la pantalla de inicio y permite jugar con amigos por Wi-Fi o datos. Para el Bluetooth hay que instalar la app con Xcode.
 
 ## Probarlo ya en la Mac
 
     node tools/serve.mjs
 
-Abre http://localhost:8642. En el navegador el Bluetooth se simula entre dos pestañas.
+Abre http://localhost:8642. Las partidas con amigos usan el servidor publicado. Con `?simulado` se simula el Bluetooth entre dos pestañas.
 
 ## Usarlo desde la web
 
