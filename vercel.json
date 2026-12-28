@@ -1,0 +1,5 @@
+{
+  "redirects": [
+    { "source": "/descargar", "destination": "https://github.com/segmentamkt/dominio-mundial/releases/latest/download/Dominio.apk", "permanent": false }
+  ]
+}
