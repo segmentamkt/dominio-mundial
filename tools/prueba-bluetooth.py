@@ -64,5 +64,6 @@ try:
 finally:
     for d in (A, B):
         shot(d, '9-final'); log = adb(d, 'logcat', '-d', t=120); open(f'{OUT}/{d}-logcat.txt', 'w').write(log)
+        print(d, [l.split('DominioVoz')[-1] for l in log.splitlines() if 'DominioVoz' in l])
         f = [l for l in log.splitlines() if 'FATAL EXCEPTION' in l or ('chromium' in l and 'CONSOLE' in l)]; print(d, 'errores:', f[:10])
         sh(sdk('adb'), '-s', d, 'emu', 'kill')

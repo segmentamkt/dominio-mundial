@@ -15,6 +15,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private WebView web;
     private Bluetooth bt;
+    private Voice voice;
     private JSONObject waiting; // orden que espera el permiso
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -32,6 +33,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { try { run(new JSONObject(s)); } catch (JSONException ignored) { } });
             }
         }, "AndroidBT");
+        voice = new Voice(this);
+        web.addJavascriptInterface(voice, "AndroidVoz");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
     }
@@ -62,6 +65,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         if (allowed()) bt.stop();
+        voice.close();
         web.destroy(); web = null;
         super.onDestroy();
     }
