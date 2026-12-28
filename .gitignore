@@ -1,0 +1,6 @@
+node_modules/
+privado/
+.vercel/
+build/
+.gradle/
+.DS_Store

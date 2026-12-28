@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.dominio.mundial'
+    compileSdk 35
+    defaultConfig { applicationId 'com.dominio.mundial'; minSdk 26; targetSdk 34; versionCode((System.getenv('NUMERO') ?: '1') as int); versionName "1.${System.getenv('NUMERO') ?: 0}" }
+    // La firma llega de los secretos de GitHub; sin ella se usa la de pruebas.
+    def llave = System.getenv('LLAVE')
+    if (llave) signingConfigs { propia { storeFile file(llave); storeType 'PKCS12'; storePassword System.getenv('CLAVE'); keyAlias 'dominio'; keyPassword System.getenv('CLAVE') } }
+    buildTypes { release { minifyEnabled false; signingConfig llave ? signingConfigs.propia : signingConfigs.debug } }
+    lint { checkReleaseBuilds false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // El juego es la misma carpeta www que usa el iPhone.
+    sourceSets { main { assets.srcDirs = ['../../www'] } }
+}

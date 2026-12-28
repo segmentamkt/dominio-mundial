@@ -1,0 +1,29 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 54;
+	objects = {
+		A00000000000000000000001 = {isa = PBXBuildFile; fileRef = A00000000000000000000011;};
+		A00000000000000000000002 = {isa = PBXBuildFile; fileRef = A00000000000000000000012;};
+		A00000000000000000000003 = {isa = PBXBuildFile; fileRef = A00000000000000000000013;};
+		A00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dominio/App.swift; sourceTree = "<group>";};
+		A00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dominio/Bluetooth.swift; sourceTree = "<group>";};
+		A00000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = folder; name = www; path = ../www; sourceTree = "<group>";};
+		A00000000000000000000014 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Dominio.app; sourceTree = BUILT_PRODUCTS_DIR;};
+		A00000000000000000000020 = {isa = PBXGroup; children = (A00000000000000000000011, A00000000000000000000012, A00000000000000000000013, A00000000000000000000021); sourceTree = "<group>";};
+		A00000000000000000000021 = {isa = PBXGroup; children = (A00000000000000000000014); name = Products; sourceTree = "<group>";};
+		A00000000000000000000030 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000001, A00000000000000000000002); runOnlyForDeploymentPostprocessing = 0;};
+		A00000000000000000000031 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000003); runOnlyForDeploymentPostprocessing = 0;};
+		A00000000000000000000032 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		A00000000000000000000040 = {isa = PBXNativeTarget; name = Dominio; productName = Dominio; productReference = A00000000000000000000014; productType = "com.apple.product-type.application"; buildConfigurationList = A00000000000000000000051; buildPhases = (A00000000000000000000030, A00000000000000000000032, A00000000000000000000031); buildRules = (); dependencies = ();};
+		A00000000000000000000041 = {isa = PBXProject; attributes = {LastUpgradeCheck = 1600;}; buildConfigurationList = A00000000000000000000050; compatibilityVersion = "Xcode 12.0"; developmentRegion = es; hasScannedForEncodings = 0; knownRegions = (es, Base); mainGroup = A00000000000000000000020; productRefGroup = A00000000000000000000021; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000040);};
+		A00000000000000000000050 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000060, A00000000000000000000061); defaultConfigurationName = Release;};
+		A00000000000000000000051 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000062, A00000000000000000000063); defaultConfigurationName = Release;};
+		A00000000000000000000060 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone";};};
+		A00000000000000000000061 = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; SWIFT_COMPILATION_MODE = wholemodule;};};
+		A00000000000000000000062 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Dominio; PRODUCT_BUNDLE_IDENTIFIER = com.dominio.mundial; CODE_SIGN_STYLE = Automatic; TARGETED_DEVICE_FAMILY = "1,2"; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = Dominio; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Para jugar con celulares cercanos sin internet."; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";};};
+		A00000000000000000000063 = {isa = XCBuildConfiguration; name = Release; buildSettings = {PRODUCT_NAME = Dominio; PRODUCT_BUNDLE_IDENTIFIER = com.dominio.mundial; CODE_SIGN_STYLE = Automatic; TARGETED_DEVICE_FAMILY = "1,2"; MARKETING_VERSION = 1.0; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = Dominio; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Para jugar con celulares cercanos sin internet."; INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";};};
+	};
+	rootObject = A00000000000000000000041;
+}

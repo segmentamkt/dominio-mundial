@@ -1,0 +1,225 @@
+const $=s=>document.querySelector(s);
+const COLORS=[['#d8382c','#fff','#e98f84'],['#e9cf1d','#241c00','#ecdf83'],['#3f9f3a','#fff','#9acb8d'],['#2f74c9','#fff','#90b6e2'],['#8b45b5','#fff','#c39fd8'],['#ece8dd','#241c00','#fbf9f2']];
+const APK='https://github.com/segmentamkt/dominio-mundial/releases/latest/download/Dominio.apk';
+const TYPES=['Infantería','Caballería','Artillería','Comodín'],SAVE='partida2';
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
+const myId=(Net.kind==='simulado'?null:store.get('id'))||(()=>{const i=Date.now().toString(36)+Math.random().toString(36).slice(2,8);store.set('id',i);return i})();
+let mode=null,state=null,me=0,sel=null,dst=null,amt=1,lobby=null,hostPeer=null,botTimer=null,peers={},found={};
+let E,MAP,T,G,byArea,contP,decor;
+// Crea elementos sin interpretar HTML: los nombres llegan de otros celulares.
+function h(tag,p={},...kids){const e=document.createElement(tag);for(const k in p){if(k==='class')e.className=p[k];else if(k==='style')e.style.cssText=p[k];else if(k in e)e[k]=p[k];else e.setAttribute(k,p[k])}e.append(...kids.flat().filter(x=>x!=null&&x!==false));return e}
+const btn=(t,f,c='',p={})=>h('button',{class:c,onclick:f,...p},t);
+let tt;function toast(m){const e=$('#toast');e.textContent=m;e.className='on';clearTimeout(tt);tt=setTimeout(()=>e.className='',2400)}
+const clean=(s,d='Jugador')=>String(s??'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,14)||d;
+const dot=i=>h('span',{class:'dot',style:`background:${COLORS[i][0]}`});
+const col=p=>COLORS[state.players[p].color];
+function icon(k,c,px=64){const s=Art.sprite(k,c,px),v=h('canvas',{width:px*2,height:px*2});v.getContext('2d').drawImage(s,0,0);return v}
+
+/* ---------- Tablero ---------- */
+const cv=$('#map'),cx=cv.getContext('2d'),cam={x:0,y:0,z:1},view={l:0,t:0,r:0,b:0};let VW=0,VH=0,dirty=true,shown=[];
+const geo={};
+function setMap(k){if(MAP===MAPS[k])return;E=Engines[k];MAP=MAPS[k];T=MAP.terr;
+ const g=geo[k]??=(()=>({G:T.map(t=>{const n=t.d.match(/-?[\d.]+/g);let a=1e9,b=1e9,c=-1e9,d=-1e9;for(let i=0;i<n.length;i+=2){a=Math.min(a,n[i]);c=Math.max(c,n[i]);b=Math.min(b,n[i+1]);d=Math.max(d,n[i+1])}return{p:new Path2D(t.d),b:[a,b,c,d]}}),byArea:T.map((_,i)=>i).sort((a,b)=>T[b].a-T[a].a),contP:Object.values(MAP.continents).filter(c=>c.d).map(c=>({...c,p:new Path2D(c.d)})),decor:new Path2D(MAP.decor)}))();
+ ({G,byArea,contP,decor}=g);fit()}
+const CX=()=>(view.l+VW-view.r)/2,CY=()=>(view.t+VH-view.b)/2,aw=()=>Math.max(80,VW-view.l-view.r),ah=()=>Math.max(80,VH-view.t-view.b);
+const minZ=()=>Math.min(aw()/MAP.W,ah()/(MAP.bot-MAP.top));
+function insets(){view.l=view.t=view.r=view.b=0;if(!$('#side').hidden){if(innerWidth>innerHeight)view.l=$('#side').offsetWidth;else{view.t=$('#players').offsetHeight;view.b=Math.min($('#panel').offsetHeight,innerHeight*.3)}}}
+function resize(){const r=Math.min(devicePixelRatio||1,3);VW=innerWidth;VH=innerHeight;cv.width=VW*r;cv.height=VH*r;insets();fit()}
+function fit(){insets();cam.z=innerWidth>innerHeight||MAP.classic!==true&&state==null?minZ():Math.max(minZ(),ah()/(MAP.bot-MAP.top)*.8);if(!MAP.classic&&state)cam.z=Math.max(cam.z,ah()/(MAP.bot-MAP.top));cam.x=MAP.W/2;cam.y=(MAP.top+MAP.bot)/2;clampCam()}
+function clampCam(){cam.z=Math.max(minZ(),Math.min(MAP.classic?4:90,cam.z));const hw=aw()/2/cam.z,hh=ah()/2/cam.z,c=(v,lo,hi,k)=>lo+k>hi-k?(lo+hi)/2:Math.max(lo+k,Math.min(hi-k,v));cam.x=c(cam.x,0,MAP.W,hw);cam.y=c(cam.y,MAP.top,MAP.bot,hh);dirty=true}
+const sx=x=>(x-cam.x)*cam.z+CX(),sy=y=>(y-cam.y)*cam.z+CY();
+function focus(i,z){if(z)cam.z=Math.max(cam.z,z);cam.x=T[i].x;cam.y=T[i].y;clampCam()}
+function targets(){if(!state||sel==null||!mine())return new Set();if(state.phase==='attack')return new Set(T[sel].adj.filter(j=>!E.ally(state,state.owner[j],state.turn)));if(state.phase==='fortify')return E.reach(state,sel);return new Set()}
+function render(){requestAnimationFrame(render);if(!dirty)return;dirty=false;
+ const r=cv.width/VW,z=cam.z,tg=targets(),dim=tg.size>0,W=MAP.W,top=MAP.top,H=MAP.bot-top;
+ cx.setTransform(r,0,0,r,0,0);cx.fillStyle='#bda26a';cx.fillRect(0,0,VW,VH);
+ // Pergamino con óvalo y rayos, en coordenadas del tablero.
+ const world=()=>cx.setTransform(r*z,0,0,r*z,r*(CX()-cam.x*z),r*(CY()-cam.y*z));world();
+ const oval=new Path2D();oval.ellipse(W/2,top+H/2,W*.497,H*.485,0,0,7);const g=cx.createRadialGradient(W/2,top+H/2,H*.1,W/2,top+H/2,W*.55);g.addColorStop(0,'#b5a47c');g.addColorStop(.65,'#8f8160');g.addColorStop(1,'#6f6146');cx.fillStyle=g;cx.fill(oval);
+ cx.save();cx.clip(oval);cx.strokeStyle='rgba(50,36,16,.20)';cx.lineWidth=1/z;cx.beginPath();for(let i=0;i<32;i++){const a=i*Math.PI/16;cx.moveTo(W/2+Math.cos(a)*H*.12,top+H*.5+Math.sin(a)*H*.12);cx.lineTo(W/2+Math.cos(a)*W,top+H*.5+Math.sin(a)*W)}cx.stroke();cx.restore();
+ cx.strokeStyle='#241a0c';cx.lineWidth=2/z;cx.stroke(oval);cx.setTransform(r,0,0,r,0,0);cx.fillStyle=cx.createPattern(Art.parchment(),'repeat');cx.fillRect(0,0,VW,VH);world();
+ cx.lineJoin='round';if(MAP.decor){cx.fillStyle='#9c9072';cx.fill(decor)}
+ const L=cam.x-(CX())/z,R=L+VW/z,U=cam.y-CY()/z,D=U+VH/z,vis=i=>{const b=G[i].b;return b[2]>L&&b[0]<R&&b[3]>U&&b[1]<D};
+ cx.strokeStyle='#1d1408';cx.lineWidth=1.6/z;cx.setLineDash([6/z,4/z]);cx.beginPath();for(const[,,a,b,c,d]of MAP.sea){cx.moveTo(a,b);cx.lineTo(c,d);if(c<0||c>W){const w=c<0?W:-W;cx.moveTo(a+w,b);cx.lineTo(c+w,d)}}cx.stroke();cx.setLineDash([]);
+ const hp=cx.createPattern(Art.hatch(),'repeat');hp.setTransform(new DOMMatrix().scale(.5/z));
+ for(const i of byArea)if(vis(i)){const p=G[i].p;cx.globalAlpha=dim&&i!==sel&&!tg.has(i)?.5:1;cx.fillStyle=state?col(state.owner[i])[2]:'#d8d4ca';cx.fill(p,'evenodd');cx.fillStyle=hp;cx.fill(p,'evenodd');cx.strokeStyle='#2a2013';cx.lineWidth=1.1/z;cx.stroke(p)}
+ cx.globalAlpha=1;const cw=MAP.classic?Math.max(2.2,Math.min(5,z*9)):0;for(const c of contP){cx.strokeStyle='rgba(20,12,4,.55)';cx.lineWidth=(cw+1.6)/z;cx.stroke(c.p);cx.strokeStyle=c.color;cx.lineWidth=cw/z;cx.stroke(c.p)}
+ cx.strokeStyle='#fff';cx.lineWidth=2.4/z;for(const i of tg)if(vis(i))cx.stroke(G[i].p);if(sel!=null&&state){cx.strokeStyle='#fff7a8';cx.lineWidth=4/z;cx.stroke(G[sel].p)}
+ cx.setTransform(r,0,0,r,0,0);shown=[];cx.textAlign='center';cx.textBaseline='middle';
+ for(const c of contP){const x=sx(c.at[0]),y=sy(c.at[1]),k=Math.max(.75,Math.min(1.25,z*2.6)),w=42*k,q=30*k;cx.fillStyle='rgba(35,25,12,.82)';cx.strokeStyle=c.color;cx.lineWidth=2;cx.beginPath();cx.roundRect(x-w/2,y-q/2,w,q,4);cx.fill();cx.stroke();cx.fillStyle='#fff';cx.font=`700 ${10*k}px system-ui,sans-serif`;cx.fillText('Bonus',x,y-7*k);cx.font=`800 ${13*k}px system-ui,sans-serif`;cx.fillText('+'+c.bonus,x,y+6*k)}
+ if(!state)return;MAP.classic?soldiers(z,tg,dim,r):badges(z,tg,dim,r)}
+function balloon(i,x,y,q,hot,ax,ay){const c=col(state.owner[i]),s=String(state.troops[i]);q=s.length>2?q*1.25:q;cx.fillStyle=c[0];cx.strokeStyle=hot?'#fff':'#1d1408';cx.lineWidth=hot?2.2:1.2;if(ax!=null){cx.beginPath();cx.moveTo(x-q*.45,y+q*.6);cx.lineTo(ax,ay);cx.lineTo(x+q*.25,y+q*.8);cx.fill();cx.stroke()}cx.beginPath();cx.arc(x,y,q,0,7);cx.fill();cx.stroke();cx.fillStyle=c[1];cx.font=`800 ${q*1.25}px system-ui,sans-serif`;cx.fillText(s,x,y+q*.06)}
+function label(i,x,y){cx.font='700 12px system-ui,sans-serif';cx.lineWidth=3.5;cx.strokeStyle='#1d1408';cx.strokeText(T[i].n,x,y);cx.fillStyle='#fff';cx.fillText(T[i].n,x,y)}
+function soldiers(z,tg,dim,r){const s=Math.max(17,Math.min(54,z*(MAP.dense?72:62))),q=Math.max(7.5,Math.min(15,s*.4)),dots=[],on=(x,y)=>x>-60&&x<VW+60&&y>-60&&y<VH+60,X=i=>sx(T[i].x),Y=i=>sy(T[i].y),hot=i=>i===sel||i===dst||tg.has(i);
+ // En mapas con muchos países, los que se ven muy pequeños muestran solo el número; al acercar aparece el soldado.
+ const small=i=>MAP.dense&&T[i].r*z<8.5,all=T.map((_,i)=>i).filter(i=>on(X(i),Y(i))),free=(x,y,k)=>!shown.some(o=>Math.hypot(o.x-x,o.y-y)<o.q+k);
+ for(const i of all.filter(i=>!small(i)).sort((a,b)=>T[a].y-T[b].y)){const x=X(i),y=Y(i);cx.globalAlpha=dim&&!hot(i)?.55:1;const m=Art.sprite(Art.kind(state.troops[i]),col(state.owner[i])[0],Math.round(s*r));cx.drawImage(m,x-s-q*.3,y+s*.55-s*1.85,s*2,s*2);balloon(i,x+q*.9,y-s*.62,q,hot(i),x-q*.1,y-s*.1);shown.push({i,x:x+q*.9,y:y-s*.62,q})}
+ for(const i of all.filter(small).sort((a,b)=>hot(b)-hot(a)||T[b].r-T[a].r)){const x=X(i),y=Y(i);if(!hot(i)&&!free(x,y,7.5)){dots.push(i);continue}cx.globalAlpha=dim&&!hot(i)?.55:1;balloon(i,x,y,8,hot(i));shown.push({i,x,y,q:8})}
+ cx.globalAlpha=1;for(const i of dots){cx.beginPath();cx.arc(X(i),Y(i),3,0,7);cx.fillStyle=col(state.owner[i])[0];cx.fill();cx.strokeStyle='#1d1408';cx.lineWidth=1;cx.stroke()}
+ const lab=i=>label(i,X(i),Y(i)+(small(i)?17:s*.55+9)),zl=MAP.dense?.42:.62;if(z>zl)for(const i of all)if(i!==sel&&i!==dst&&(!MAP.dense||T[i].r*z>17))lab(i);for(const i of new Set([sel,dst]))if(i!=null)lab(i)}
+function badges(z,tg,dim){const dots=[];for(const i of new Set([dst,sel,...tg,...byArea].filter(i=>i!=null))){const x=sx(T[i].x),y=sy(T[i].y);if(x<-20||x>VW+20||y<-20||y>VH+20)continue;const q=state.troops[i]>99?14:11;if(shown.some(o=>Math.hypot(o.x-x,o.y-y)<o.q+q+1)){dots.push([i,x,y]);continue}shown.push({i,x,y,q})}
+ for(const[i,x,y]of dots)if(T[i].r*z<5){cx.beginPath();cx.arc(x,y,3,0,7);cx.fillStyle=col(state.owner[i])[0];cx.fill();cx.strokeStyle='#1d1408';cx.lineWidth=1;cx.stroke()}
+ for(const{i,x,y,q}of shown){const hot=i===sel||i===dst||tg.has(i);cx.globalAlpha=dim&&!hot?.55:1;balloon(i,x,y,Math.min(q,11),hot);if(z>6&&T[i].r*z>16||i===sel||i===dst)label(i,x,y+q+9)}cx.globalAlpha=1}
+function hit(x,y){const near=()=>{let b=null,d=1e9;for(const o of shown){const e=Math.hypot(o.x-x,o.y-y);if(e<o.q+3&&e<d){d=e;b=o.i}}return b};let b=MAP.classic?null:near();if(b!=null)return b;
+ const wx=(x-CX())/cam.z+cam.x,wy=(y-CY())/cam.z+cam.y;cx.save();cx.setTransform(1,0,0,1,0,0);for(let k=byArea.length-1;k>=0;k--)if(cx.isPointInPath(G[byArea[k]].p,wx,wy,'evenodd')){b=byArea[k];break}cx.restore();if(b!=null)return b;b=near();if(b!=null)return b;
+ let bd=26;T.forEach((t,i)=>{const d=Math.hypot(sx(t.x)-x,sy(t.y)-y);if(d<bd){bd=d;b=i}});return b}
+const ptr=new Map();let moved=0,pinch=0;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);if(!ptr.size)moved=0;ptr.set(e.pointerId,[e.clientX,e.clientY]);if(ptr.size>1)moved=99;pinch=0});
+cv.addEventListener('pointermove',e=>{const o=ptr.get(e.pointerId);if(!o)return;const n=[e.clientX,e.clientY];if(ptr.size===1){moved+=Math.hypot(n[0]-o[0],n[1]-o[1]);if(moved>8){cam.x-=(n[0]-o[0])/cam.z;cam.y-=(n[1]-o[1])/cam.z;clampCam()}}ptr.set(e.pointerId,n);if(ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)zoomAt((a[0]+b[0])/2,(a[1]+b[1])/2,d/pinch);pinch=d}});
+const up=e=>{if(ptr.delete(e.pointerId)&&!ptr.size&&moved<=8&&e.type==='pointerup')tap(hit(e.clientX,e.clientY));pinch=0};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*.002))},{passive:false});
+function zoomAt(x,y,k){const wx=(x-CX())/cam.z+cam.x,wy=(y-CY())/cam.z+cam.y;cam.z*=k;clampCam();cam.x=wx-(x-CX())/cam.z;cam.y=wy-(y-CY())/cam.z;clampCam()}
+
+/* ---------- Turnos ---------- */
+const cur=()=>state.players[state.turn],humans=()=>state.players.filter(p=>!p.bot&&p.alive).length;
+let gate=false; // en un solo celular con varias personas: espera a que lo reciba el siguiente
+const mine=()=>state&&state.phase!=='over'&&!cur().bot&&!gate&&(mode==='local'||state.turn===me);
+function send(a){if(!mine())return;if(mode==='client')return Net.send(hostPeer,{t:'act',a});const e=E.apply(state,state.turn,a);if(e)return toast(e);changed()}
+let deadline=0,turnKey='';
+function clockCheck(){if(!state||mode==='client')return;const k=`${state.turn}/${state.round}/${state.phase==='setup'}`;if(k!==turnKey){turnKey=k;deadline=Date.now()+state.clock*1000;if(mode==='local'&&!cur().bot&&humans()>1&&state.phase!=='over'){gate=true;passPhone()}}}
+setInterval(()=>{if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot)e.textContent=gate?'':Math.max(0,Math.ceil((deadline-Date.now())/1000))+' s';if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
+function passPhone(){modal('gate',h('h2',{},`Turno de ${cur().name}`),h('p',{},'Pásale el celular. El tiempo empieza al tocar el botón.'),btn('Empezar turno',()=>{gate=false;deadline=Date.now()+state.clock*1000;closeModal();refresh()},'main'))}
+const watched=()=>{const b=state.battle||state.last;return b&&(!cur().bot||mode!=='local'||!state.players[b.q]?.bot)};
+function changed(){clockCheck();if(mode!=='client'){if(state.phase==='over')store.del(SAVE);else store.set(SAVE,{mode,state,seats:lobby?.seats});if(mode==='host')broadcast();clearTimeout(botTimer);
+  if(state.phase!=='over'&&cur().bot){const l=state.last;const d=state.phase==='battle'?(watched()?750:90):state.phase==='setup'?60:l?.end&&watched()?1300:320;botTimer=setTimeout(()=>{const e=E.apply(state,state.turn,E.bot(state));if(e)console.error('bot',e);changed()},d)}}
+ refresh()}
+let auto=true,autoTimer=null,prev={turn:-1,phase:'',v:-1};
+function refresh(){const l=state.last,fresh=state.v!==prev.v;
+ if(state.turn!==prev.turn||(state.phase!==prev.phase&&!['battle'].includes(prev.phase)&&state.phase!=='battle')){if(state.turn!==prev.turn||state.phase==='fortify')sel=dst=null;if(state.turn!==prev.turn&&mine()&&mode!=='local')toast('Es tu turno')}
+ if(fresh&&l?.type==='battle'&&l.end){if(mine()){sel=l.won&&state.troops[l.to]>1?l.to:state.troops[l.from]>1?l.from:null;dst=null}if(l.out)toast(`${state.players[l.p].name} eliminó a ${state.players[l.q].name}`)}
+ if(fresh&&l?.type==='trade'&&!mine())toast(`${state.players[l.p].name} cambió cartas por ${l.n} tropas`);
+ if(state.phase==='battle'&&prev.phase!=='battle')auto=true;
+ clearTimeout(autoTimer);if(state.phase==='battle'&&mine()&&auto)autoTimer=setTimeout(()=>send({type:'roll'}),state.battle.A.length?850:600);
+ if(state.phase==='over'&&prev.phase!=='over')setTimeout(()=>state&&winner(),l?.type==='battle'?1500:300);
+ prev={turn:state.turn,phase:state.phase,v:state.v};
+ if(sel!=null&&mine()&&state.owner[sel]!==state.turn)sel=null;if(dst!=null&&!targets().has(dst))dst=null;
+ drawPlates();drawPanel();drawBattle(fresh);dirty=true}
+function tap(i){if(!state||gate)return;if(i==null){sel=dst=null;return refresh()}
+ if(!mine()){sel=i;return refresh()}const own=state.owner[i]===state.turn,ph=state.phase;
+ if(ph==='battle')return;
+ if(ph==='setup'||ph==='reinforce'){sel=own?i:null;if(!own){toast('Coloca tropas solo en tus territorios');return refresh()}if(cur().cards.length>=5)return cardsModal();return send({type:'place',t:i,n:1})}
+ if(sel!=null&&targets().has(i)){dst=i;amt=state.troops[sel]-1}else if(i===sel){sel=dst=null}else{sel=own?i:null;dst=null;if(!own)toast(`${T[i].n}: ${state.players[state.owner[i]].name}, ${state.troops[i]} ${state.troops[i]===1?'tropa':'tropas'}`);else if(state.troops[i]<2)toast(ph==='attack'?'Necesitas al menos dos tropas para atacar':'Aquí no hay tropas de sobra')}
+ refresh()}
+
+/* ---------- Información y acciones ---------- */
+function drawPlates(){$('#side').hidden=false;const s=state;$('#players').replaceChildren(...s.players.map((p,i)=>{const pc=Math.round(E.count(s,i)/E.N*100),n=Array.isArray(p.cards)?p.cards.length:p.cards,on=i===s.turn&&s.phase!=='over';
+ return h('button',{class:`plate ${on?'on':''} ${p.alive?'':'dead'}`,onclick:()=>playerInfo(i)},h('i',{style:`background:${COLORS[p.color][2]}`},icon(0,COLORS[p.color][0],30)),h('span',{},p.name),h('small',{},on&&s.clock&&!p.bot?'':`${n} 🂠`),h('div',{class:'bar'},h('b',{style:`width:${pc}%;background:${COLORS[p.color][0]}`}),h('em',{},pc+' %')))}))}
+const slider=(min,max)=>{amt=Math.max(min,Math.min(max,amt));const b=h('span',{class:'big'},amt);return h('div',{class:'row'},h('input',{class:'grow',type:'range',min,max,value:amt,'aria-label':'Tropas',oninput:e=>{amt=+e.target.value;b.textContent=amt}}),b)};
+const place=i=>`${T[i].n} (${state.troops[i]})`;
+const stamp=c=>h('span',{class:'stamp'},E.cardType(c)===3?'🌍':icon(E.cardType(c),'#7a6038',27));
+function handOf(){if(mode==='local'){return cur().bot?(humans()===1?state.players.find(p=>!p.bot).cards:[]):gate?[]:cur().cards}return state.players[me].cards}
+function lastText(){const l=state.last;if(!l)return'';const n=state.players[l.p].name;return{place:()=>`${n} colocó ${l.n} en ${T[l.t].n}`,battle:()=>l.won?`${n} conquistó ${T[l.to].n}`:`${T[l.from].n} atacó ${T[l.to].n}`,attack:()=>`${n} ataca ${T[l.to].n} desde ${T[l.from].n}`,retreat:()=>`${n} se retiró de ${T[l.to].n}`,fortify:()=>`${n} movió ${l.n} a ${T[l.to].n}`,trade:()=>`${n} cambió cartas por ${l.n} tropas`,timeout:()=>`A ${n} se le acabó el tiempo`}[l.type]?.()||''}
+function drawPanel(){const P=$('#panel'),s=state,k=[],hand=handOf(),add=(...x)=>k.push(...x);
+ const cards=h('button',{class:'slots',onclick:cardsModal,'aria-label':'Ver cartas'},hand.length?hand.map(stamp):'Sin cartas');
+ if(s.phase==='over')add(h('h2',{},'Fin de la partida'),btn('Ver resultado',winner,'main'));
+ else if(!mine())add(h('h2',{},`Juega ${cur().name}`),h('p',{},sel!=null?`${T[sel].n}: ${s.players[s.owner[sel]].name}, ${s.troops[sel]} tropas`:lastText()||'Esperando su jugada'));
+ else if(s.phase==='setup'||s.phase==='reinforce'){const must=cur().cards.length>=5;add(h('h2',{},must?'Debes cambiar cartas':`Te quedan ${s.pool} tropas`));if(must)add(btn('Cambiar cartas',cardsModal,'main'));else{add(h('p',{},'Un toque en un territorio tuyo coloca una tropa.'));if(sel!=null)add(h('div',{class:'row'},s.pool>5&&btn('+5',()=>send({type:'place',t:sel,n:5}),'grow'),btn('Todas aquí',()=>send({type:'place',t:sel,n:s.pool}),'main grow')));if(s.phase==='reinforce'&&E.findSet(cur().cards))add(btn(`Cambiar cartas por ${E.setValue(s.sets)}`,cardsModal))}}
+ else if(s.phase==='attack'){if(sel==null)add(h('h2',{},'Etapa de ataque'),h('p',{},'Toca un territorio tuyo con dos tropas o más y luego el que quieres atacar.'));
+  else if(dst==null)add(h('h2',{},place(sel)),h('p',{},s.troops[sel]<2?'Necesita al menos dos tropas.':targets().size?'Toca el territorio que vas a atacar.':'No limita con enemigos.'));
+  else add(h('h2',{},`${T[sel].n} contra ${place(dst)}`),h('p',{},'¿Con cuántas tropas atacas?'),slider(1,s.troops[sel]-1),btn('Atacar',()=>send({type:'attack',from:sel,to:dst,n:amt}),'main'));
+  add(btn('Pasar ataque',()=>send({type:'endAttack'}),'red'))}
+ else if(s.phase==='battle')add(h('h2',{},'En batalla'));
+ else{add(h('h2',{},'Fortificación'),h('p',{},sel==null?'Mueve tropas una vez: toca el origen.':dst!=null?`De ${T[sel].n} a ${T[dst].n}`:s.troops[sel]>1&&targets().size?`${place(sel)}: toca el destino.`:`${T[sel].n} no puede mover tropas.`));if(dst!=null&&s.troops[sel]>1)add(slider(1,s.troops[sel]-1),btn('Mover tropas',()=>send({type:'fortify',from:sel,to:dst,n:amt}),'main'));add(btn('Pasar fortificación',()=>send({type:'endTurn'}),'red'))}
+ const left=s.turns?Math.max(0,s.turns-s.round+1):0;
+ k.push(cards,h('div',{class:'note'},h('span',{},`3 cartas = ${E.setValue(s.sets)} tropas`),h('span',{},s.phase==='setup'?'Colocación':s.turns?(left===1?'Último turno':`Quedan ${left} turnos`):`Turno ${s.round}`)));
+ P.replaceChildren(...k.filter(Boolean));const o=view.b+view.t+view.l;insets();if(o!==view.b+view.t+view.l)clampCam()}
+
+/* ---------- Batalla ---------- */
+let war=null,warTimer=null;
+const PIPS={1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+const die=(n,c,lose)=>h('span',{class:'die'+(lose?' lose':''),style:`background:${c[0]}`,role:'img','aria-label':'Dado '+n},...Array.from({length:9},(_,i)=>h('u',{style:PIPS[n].includes(i)?`background:${c[1]}`:''})));
+function drawBattle(fresh){const B=$('#battle'),s=state,l=s.last,b=s.battle;
+ if(b){clearTimeout(warTimer);war={...b,p:s.turn,def:b.def,now:[b.n,s.troops[b.to]]}}
+ else if(fresh&&war&&(l?.type==='battle'&&l.end||l?.type==='retreat')){war={...war,A:l.A||war.A,D:l.D||war.D,la:l.la||0,ld:l.ld||0,now:[l.won?l.n:l.type==='retreat'?war.now[0]:0,l.won?0:s.troops[l.to]],end:l.won?'won':l.type};clearTimeout(warTimer);warTimer=setTimeout(()=>{war=null;B.hidden=true},l.type==='retreat'?700:1250)}
+ else if(!fresh&&war?.end)return;else if(!b){war=null}
+ const boring=war&&mode==='local'&&s.players[war.p].bot&&s.players[war.q].bot;
+ if(!war||boring){B.hidden=true;return}
+ const a=col(war.p),d=col(war.q),f=[h('canvas'),h('canvas')],me2=mine()&&b,A=war.A,D=war.D,n=Math.min(A.length,D.length),tot=war.now[0]+war.now[1]||1;
+ const imDef=mode==='local'?!s.players[war.q].bot&&s.players[war.p].bot:war.q===me;
+ const msg=war.end==='won'?`${T[war.to].n} conquistado`:war.end==='retreat'?'Retirada':war.end?'Ataque rechazado':me2?(auto?'Ataque automático':'Tira los dados'):imDef?'Estás siendo atacado':'Eres espectador en esta batalla';
+ B.hidden=false;B.replaceChildren(h('div',{class:'war'},h('div',{class:'names'},h('span',{},T[war.from].n),h('span',{},T[war.to].n)),
+  h('div',{class:'power'},h('span',{style:`width:${war.now[0]/tot*100}%;background:${a[0]};color:${a[1]}`},war.now[0]),h('span',{style:`background:${d[0]};color:${d[1]}`},war.now[1])),
+  h('div',{class:'fields'},...f,h('div',{style:`background:${a[0]};color:${a[1]}`},'ATACANTE: '+s.players[war.p].name),h('div',{style:`background:${d[0]};color:${d[1]}`},'DEFENSOR: '+s.players[war.q].name)),
+  h('div',{class:'roll'},h('div',{},A.map((x,i)=>die(x,a,i>=n||x<=D[i]))),h('div',{class:'mid'},A.length?`Bajas: ${war.la} y ${war.ld}`:'Preparando dados'),h('div',{},D.map((x,i)=>die(x,d,i>=n||A[i]>x)))),
+  h('div',{class:'msg'},msg),me2&&h('div',{class:'row'},auto?btn('Parar automático',()=>{auto=false;clearTimeout(autoTimer);drawBattle(false)},'grow'):btn('Tirar dados',()=>send({type:'roll'}),'main grow'),!auto&&btn('Automático',()=>{auto=true;send({type:'roll'})},'grow'),btn('Retirada',()=>send({type:'retreat'}),'red grow'))));
+ Art.field(f[0],a[0],'#9a8c5e',war.now[0],false,war.la>0);Art.field(f[1],d[0],'#8f9a63',war.now[1],true,war.ld>0)}
+
+/* ---------- Ventanas ---------- */
+function modal(kind,...k){const m=$('#modal');m.hidden=false;m.dataset.k=kind;const g=kind==='gate';m.replaceChildren(h('div',{class:'box',role:'dialog'},...k,!g&&btn('Cerrar',closeModal,'plain')));m.onclick=e=>{if(e.target===m&&!g)closeModal()}}
+function closeModal(){$('#modal').hidden=true;$('#modal').dataset.k=''}
+function cardsModal(){const c=handOf();let pick=E.findSet(c)||[];const can=()=>state.phase==='reinforce'&&mine()&&E.validSet(pick);
+ const go=btn('',()=>{if(can()){send({type:'trade',cards:pick});closeModal()}},'main'),grid=h('div',{class:'cards'});
+ const paint=()=>{go.textContent=`Cambiar por ${E.setValue(state.sets)} tropas`;go.disabled=!can();grid.replaceChildren(...c.map(x=>h('button',{class:'card '+(pick.includes(x)?'on':''),onclick:()=>{pick=pick.includes(x)?pick.filter(y=>y!==x):[...pick,x].slice(-3);paint()}},E.cardType(x)===3?h('span',{class:'w'},'🌍'):icon(E.cardType(x),'#7a6038',44),TYPES[E.cardType(x)])))};paint();
+ modal('cards',h('h2',{},'Tus cartas'),h('p',{},c.length?'Cambia tres iguales o tres diferentes al colocar tropas. El comodín reemplaza a cualquiera.':'Recibes una carta al pasar el turno si conquistaste al menos un territorio.'),grid,c.length?go:null)}
+function playerInfo(i){const p=state.players[i],n=Array.isArray(p.cards)?p.cards.length:p.cards;
+ modal('player',h('h2',{},p.name),h('p',{},`${E.count(state,i)} de ${E.N} territorios, ${E.troopsOf(state,i)} tropas y ${n} cartas. Recibe ${E.income(state,i)} tropas por turno.`),state.teams&&h('p',{},`Pareja: ${state.players[(i+2)%4].name}`),
+  mode!=='client'&&p.alive&&!(mode==='host'&&i===0)&&state.phase!=='over'?btn(p.bot?'Devolver a una persona':'Que juegue la máquina',()=>{p.bot=!p.bot;turnKey='';gate=false;closeModal();changed()}):null)}
+function continents(){const s=state;modal('cont',h('h2',{},'Continentes'),h('p',{},'Quien tiene un continente completo recibe tropas extra al empezar su turno.'),h('table',{},h('tr',{},h('th',{},'Continente'),h('th',{},'Va ganando'),h('th',{},'Bonus')),E.CONT.map(k=>{const L=E.byCont[k],c=s.players.map((_,p)=>L.filter(i=>s.owner[i]===p).length),m=Math.max(...c);return h('tr',{},h('td',{},MAP.continents[k].name),h('td',{},`${s.players[c.indexOf(m)].name} ${m}/${L.length}`),h('td',{},'+'+MAP.continents[k].bonus))})))}
+function rules(){modal('rules',h('h2',{},'¿Cómo jugar?'),h('ul',{},...[['Inicio','los territorios se reparten al azar. Con 2, 3 o 4 jugadores recibes 40, 35 o 30 tropas y colocas las que sobran.'],['Colocación','recibes 1 tropa por cada 3 territorios (mínimo 3), más el bonus de tus continentes y el cambio de cartas.'],['Ataque','elige un territorio con dos tropas o más, un vecino enemigo y cuántas tropas atacan. Son hasta 3 dados contra 2; el empate lo gana quien defiende.'],['Fortificación','mueve tropas una sola vez entre territorios tuyos conectados.'],['Cartas','una por turno si conquistaste algo. Los cambios dan 4, 6, 8, 10, 15, 20 y así hasta 60 tropas. Con cinco cartas es obligatorio.'],['Final','gana quien elimine a todos o tenga más territorios al acabarse los turnos.']].map(([a,b])=>h('li',{},h('b',{},a+': '),b))))}
+function winner(){const r=E.ranking(state),w=state.winner.map(p=>state.players[p].name);modal('win',h('h2',{},!w.length?'Empate':w.length>1?`Ganaron ${w.join(' y ')}`:`Ganó ${w[0]}`),h('table',{},h('tr',{},h('th',{},'Jugador'),h('th',{},'Territorios'),h('th',{},'Tropas')),r.map(g=>h('tr',{},h('td',{},g.ps.map(p=>state.players[p].name).join(' y ')),h('td',{},g.n),h('td',{},g.a)))),btn('Volver al inicio',leave,'main'))}
+$('#menuBtn').onclick=()=>modal('menu',h('h2',{},'Partida'),btn('Continentes',continents),btn('Ver tablero completo',()=>{cam.z=0;cam.x=MAP.W/2;cam.y=(MAP.top+MAP.bot)/2;clampCam();closeModal()}),btn('¿Cómo jugar?',rules),btn(mode==='client'?'Salir de la partida':'Guardar y salir',leave,'red'));
+function leave(){scanning=false;clearTimeout(botTimer);clearTimeout(autoTimer);clearTimeout(warTimer);if(mode==='host')Net.bye(Object.keys(peers));else if(mode==='client')Net.post({cmd:'stop'});mode=null;state=null;lobby=null;hostPeer=null;peers={};sel=dst=null;war=null;gate=false;turnKey='';prev={turn:-1,phase:'',v:-1};closeModal();$('#side').hidden=$('#battle').hidden=true;fit();home()}
+
+/* ---------- Pantallas de inicio ---------- */
+const show=(...k)=>{$('#screen').hidden=false;$('#screen').replaceChildren(h('div',{class:'box'},...k))};
+const back=()=>btn('Volver',leave,'plain');
+const opts={map:'mundial',turns:10,clock:60,teams:false,...store.get('mesa2',{})};const maxP=()=>opts.map==='clasico'?4:6;
+const pickOpt=(t,k,list,f)=>h('label',{},t,h('select',{onchange:e=>{opts[k]=list[e.target.selectedIndex][0];store.set('mesa2',opts);f?.()}},list.map(([v,x])=>h('option',{selected:opts[k]===v},x))));
+const table=(n,f)=>[h('div',{class:'two'},pickOpt('Mapa','map',[['mundial','Mundial por países (117)'],['clasico','Clásico (42)'],['paises','Todos los países (199)']],f),pickOpt('Límite de turnos','turns',[[5,'5'],[10,'10'],[20,'20'],[0,'Conquista global']]),pickOpt('Tiempo por turno','clock',[[30,'30 segundos'],[40,'40 segundos'],[60,'60 segundos'],[120,'2 minutos'],[0,'Sin límite']]),
+ n===4&&h('label',{class:'check'},h('input',{type:'checkbox',checked:opts.teams,onchange:e=>{opts.teams=e.target.checked;store.set('mesa2',opts)}}),'En parejas (1 y 3 contra 2 y 4)'))];
+function play(){$('#screen').hidden=true;setMap(state.map);$('#side').hidden=false;turnKey='';prev={turn:-1,phase:'',v:-1};changed();fit();if(MAP.dense&&innerWidth<=innerHeight)focus(T.findIndex(t=>t.c==='col'),cam.z*1.35);if(!MAP.classic)focus(state.owner.indexOf(mode==='local'?Math.max(0,state.players.findIndex(p=>!p.bot)):me))}
+// Instalación desde la web
+let installEv=null;const isWeb=/^https?:$/.test(location.protocol),installed=()=>navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e});
+const installBtn=()=>isWeb&&!installed()&&btn('Agregar a la pantalla de inicio',async()=>{
+ if(installEv){const e=installEv;installEv=null;return e.prompt()}
+ const ios=/iPhone|iPad/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ modal(h('h2',{},'Agregar a la pantalla de inicio'),h('ul',{},...(ios?['Abre esta página en Safari.','Toca el botón Compartir.','Elige «Agregar a inicio» y confirma.']:['Abre esta página en Chrome.','Toca el menú de tres puntos.','Elige «Agregar a pantalla principal» o «Instalar app».']).map(t=>h('li',{},t))),h('p',{},'Ábrela una vez desde el ícono con internet. Después funciona sin conexión.'))});
+if(isWeb&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(installed()&&!store.get('offline')){store.set('offline',1);toast('Listo para jugar sin internet')}}).catch(e=>console.warn('sin modo offline',e));
+function home(){const s=store.get(SAVE);show(h('h1',{},'Dominio Mundial'),h('p',{},'Estrategia, tropas y dados: conquista el mundo.'),
+ s&&btn(s.mode==='host'?'Continuar partida Bluetooth':'Continuar partida',()=>{mode=s.mode;state=s.state;me=0;if(mode==='host'){lobby={seats:s.seats||[],started:true};Net.post({cmd:'host',name:clean(state.players[0].name)})}play()},'main'),
+ Net.kind!=='none'&&btn('Crear partida por Bluetooth',hostSetup,s?'':'main'),Net.kind!=='none'&&btn('Unirme por Bluetooth',joinSetup),btn('Jugar en este celular',localSetup,Net.kind==='none'&&!s?'main':''),installBtn(),Net.kind==='none'&&!/iPhone|iPad|iPod/.test(navigator.userAgent)&&btn('Descargar para Android con Bluetooth',()=>{location.href=APK}),btn('¿Cómo jugar?',rules,'plain'))}
+function localSetup(){let ps=[{name:store.get('name','Jugador 1'),bot:false},{name:'Máquina 1',bot:true},{name:'Máquina 2',bot:true}];
+ const paint=()=>{ps.length=Math.min(ps.length,maxP());show(h('h2',{},'Opciones de mesa'),...ps.map((p,i)=>h('div',{class:'p-row'},dot(i),h('input',{type:'text',value:p.name,maxLength:14,'aria-label':'Nombre',oninput:e=>p.name=e.target.value}),h('select',{'aria-label':'Tipo',onchange:e=>p.bot=e.target.value==='1'},h('option',{value:'0',selected:!p.bot},'Persona'),h('option',{value:'1',selected:p.bot},'Máquina')),btn('×',()=>{ps.splice(i,1);paint()},'plain',{disabled:ps.length<3,'aria-label':'Quitar jugador'}))),
+  ps.length<maxP()&&btn('Agregar jugador',()=>{ps.push({name:'Jugador '+(ps.length+1),bot:false});paint()}),...table(ps.length,paint),btn('Empezar',()=>{mode='local';me=0;state=Engines[opts.map].create(ps.map((p,i)=>({name:clean(p.name,'Jugador '+(i+1)),bot:p.bot,color:i})),opts);play()},'main'),back())};paint()}
+const nameField=()=>h('label',{},'Tu nombre',h('input',{id:'name',type:'text',maxLength:14,value:store.get('name','')}));
+const takeName=()=>{const n=clean($('#name').value);store.set('name',n);return n};
+const noBt=()=>Net.kind==='simulado'&&h('p',{class:'bad'},'Estás en el navegador: la conexión es simulada entre pestañas. El Bluetooth funciona en la app.');
+function hostSetup(){show(h('h2',{},'Crear partida por Bluetooth'),nameField(),noBt(),btn('Abrir partida',()=>{const n=takeName();mode='host';me=0;lobby={seats:[{id:myId,name:n}],bots:0,started:false};Net.post({cmd:'host',name:n});drawLobby()},'main'),back())}
+function drawLobby(){if(!lobby||lobby.started)return;const host=mode==='host';if(host)lobby.bots=Math.max(0,Math.min(lobby.bots,maxP()-lobby.seats.length));const n=lobby.seats.length+lobby.bots;
+ show(h('h2',{},host?'Esperando jugadores':'Estás en la partida'),h('p',{},host?`Los demás abren la app y tocan «Unirme por Bluetooth». Máximo ${maxP()} en este mapa.`:'Empieza cuando quien la creó lo decida.'),
+ ...lobby.seats.map((s,i)=>h('div',{class:'row'},dot(i),s.name)),...Array.from({length:lobby.bots},(_,i)=>h('div',{class:'row'},dot(lobby.seats.length+i),`Máquina ${i+1}`)),
+ host&&h('div',{class:'row'},btn('Agregar máquina',()=>{lobby.bots++;sendLobby()},'grow',{disabled:n>=maxP()}),btn('Quitar máquina',()=>{lobby.bots--;sendLobby()},'grow',{disabled:!lobby.bots})),
+ ...(host?table(n,sendLobby):[]),host&&btn('Empezar',()=>{lobby.started=true;state=Engines[opts.map].create([...lobby.seats.map((s,i)=>({name:s.name,color:i})),...Array.from({length:lobby.bots},(_,i)=>({name:'Máquina '+(i+1),bot:true,color:lobby.seats.length+i}))],opts);play()},'main',{disabled:n<2||n>maxP()}),back())}
+
+function joinSetup(){show(h('h2',{},'Unirme por Bluetooth'),nameField(),noBt(),btn('Buscar partidas',()=>{takeName();search()},'main'),back())}
+let scanning=false;
+function search(){mode='client';scanning=true;found={};hostPeer=null;Net.post({cmd:'scan'});drawFound()}
+function drawFound(){const l=Object.entries(found);show(h('h2',{},'Partidas cercanas'),h('p',{},l.length?'Toca una para entrar.':'Buscando. Acerca los celulares y revisa que el Bluetooth esté encendido.'),...l.map(([id,n])=>btn(`Partida de ${n}`,()=>{scanning=false;show(h('h2',{},'Conectando'),h('p',{},`Entrando a la partida de ${n}.`),back());Net.post({cmd:'connect',id})})),back())}
+
+/* ---------- Mensajes entre celulares ---------- */
+function sendLobby(){const m={t:'lobby',seats:lobby.seats.map(s=>({name:s.name})),bots:lobby.bots};Object.keys(peers).forEach(p=>Net.send(p,m));drawLobby()}
+function sendState(p){const i=lobby.seats.findIndex(s=>s.id===peers[p]);if(i>0)Net.send(p,{t:'state',me:i,left:Math.max(0,deadline-Date.now()),s:E.view(state,i)})}
+function broadcast(){Object.keys(peers).forEach(sendState)}
+Net.on=e=>{
+ if(e.ev==='error')return toast(e.msg);
+ if(e.ev==='found'&&mode==='client'&&scanning){found[e.id]=clean(e.name);if(!state)drawFound()}
+ if(e.ev==='connected'&&mode==='client'){hostPeer=e.peer;Net.send(e.peer,{t:'join',id:myId,name:store.get('name','Jugador')})}
+ if(e.ev==='disconnected'){
+  if(mode==='host'&&peers[e.peer]){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]);delete peers[e.peer];if(!lobby.started){if(i>0)lobby.seats.splice(i,1);sendLobby()}else if(i>0)toast(`${lobby.seats[i].name} se desconectó. Puede volver a entrar.`)}
+  if(mode==='client'){hostPeer=null;state=null;lobby=null;$('#side').hidden=$('#battle').hidden=true;war=null;clearTimeout(autoTimer);closeModal();fit();show(h('h2',{},'Se perdió la conexión'),h('p',{},'La partida sigue guardada en el celular que la creó. Vuelve a entrar para continuar.'),btn('Buscar de nuevo',search,'main'),back())}}
+ if(e.ev!=='message')return;let m;try{m=JSON.parse(e.data)}catch{return}if(!m||typeof m!=='object')return;
+ if(mode==='host'&&lobby){
+  if(m.t==='join'&&typeof m.id==='string'&&m.id!==lobby.seats[0].id){let i=lobby.seats.findIndex(s=>s.id===m.id);
+   if(i<0){if(lobby.started||lobby.seats.length+lobby.bots>=maxP())return Net.send(e.peer,{t:'full'});lobby.seats.push({id:m.id.slice(0,40),name:clean(m.name)})}
+   for(const p in peers)if(peers[p]===m.id)delete peers[p];peers[e.peer]=m.id;if(lobby.started)sendState(e.peer);else sendLobby()}
+  if(m.t==='act'&&state&&peers[e.peer]){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]),err=state.players[i]?.bot?'La máquina está jugando por ti':E.apply(state,i,m.a);if(err)Net.send(e.peer,{t:'err',msg:err});else changed()}}
+ if(mode==='client'&&e.peer===hostPeer){
+  if(m.t==='lobby'){lobby={seats:m.seats,bots:m.bots,started:false};drawLobby()}
+  if(m.t==='bye'){Net.post({cmd:'stop'});return Net.on({ev:'disconnected',peer:e.peer})}
+  if(m.t==='full'){toast('La partida está llena o ya empezó');leave()}if(m.t==='err')toast(m.msg);
+  if(m.t==='state'){const first=!state;state=m.s;me=m.me;deadline=Date.now()+(+m.left||0);if(lobby)lobby.started=true;first?play():refresh()}}};
+// Botón «atrás» de Android: true si la app ya lo atendió.
+window.onBack=()=>{if(!$('#modal').hidden){if(!gate)closeModal();return true}if(state){$('#menuBtn').click();return true}if(mode||!$('#screen h1')){leave();return true}return false};
+addEventListener('resize',()=>{resize();if(state)drawBattle(false)});setMap('mundial');resize();home();render();

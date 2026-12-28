@@ -1,0 +1,59 @@
+"""Prueba en GitHub: dos Android virtuales se conectan por Bluetooth y juegan un turno."""
+import os, re, subprocess, sys, time, xml.etree.ElementTree as ET
+APK, PKG, HOME = sys.argv[1], 'com.dominio.mundial', os.environ['ANDROID_HOME']
+OUT = 'pantallas'; os.makedirs(OUT, exist_ok=True)
+IMG = 'system-images;android-34;google_apis;x86_64'
+sdk = lambda t: next((p for p in (f'{HOME}/cmdline-tools/latest/bin/{t}', f'{HOME}/emulator/{t}', f'{HOME}/platform-tools/{t}') if os.path.exists(p)), t)
+def sh(*a, inp=None, t=300): return subprocess.run(a, input=inp, capture_output=True, text=True, timeout=t)
+subprocess.run(f'yes | {sdk("sdkmanager")} --install "emulator" "platform-tools" "{IMG}" > /dev/null', shell=True, check=True)
+A, B = 'emulator-5554', 'emulator-5556'
+adb = lambda d, *a, t=60: sh(sdk('adb'), '-s', d, *a, t=t).stdout
+for d in (A, B):
+    print(sh(sdk('avdmanager'), 'create', 'avd', '-f', '-n', d, '-k', IMG, '-d', 'pixel_5', inp='no\n').stderr[-300:])
+    subprocess.Popen([sdk('emulator'), '-avd', d, '-port', d[-4:], '-no-window', '-no-audio', '-no-snapshot', '-no-boot-anim', '-memory', '2560', '-gpu', 'swiftshader_indirect'], stdout=open(f'{OUT}/{d}.log', 'w'), stderr=subprocess.STDOUT)
+for d in (A, B):
+    end = time.time() + 420
+    while adb(d, 'shell', 'getprop', 'sys.boot_completed').strip() != '1':
+        if time.time() > end: sys.exit(f'{d} no arrancó')
+        time.sleep(3)
+time.sleep(10)
+def shot(d, n):
+    with open(f'{OUT}/{n}-{d[-4:]}.png', 'wb') as f: f.write(subprocess.run([sdk('adb'), '-s', d, 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
+def nodes(d):
+    adb(d, 'shell', 'uiautomator', 'dump', '/sdcard/u.xml'); x = adb(d, 'shell', 'cat', '/sdcard/u.xml')
+    try: return [((n.get('text') or '') + ' ' + (n.get('content-desc') or ''), [int(v) for v in re.findall(r'\d+', n.get('bounds'))]) for n in ET.fromstring(x).iter('node')]
+    except ET.ParseError: return []
+def wait(d, text, t=60, tap=False):
+    end = time.time() + t; last = []
+    while time.time() < end:
+        last = nodes(d)
+        for s, b in last:
+            if text in s and b[3] > b[1]:
+                if tap: adb(d, 'shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
+                print('bien', d, 'pulsa' if tap else 've', text, flush=True); return
+        if any("isn't responding" in s for s, _ in last): adb(d, 'shell', 'input', 'keyevent', 'KEYCODE_ENTER')
+        time.sleep(1)
+    print('EN PANTALLA', d, [s for s, _ in last if s.strip()]); raise RuntimeError(f'{d}: no apareció «{text}»')
+try:
+    for d in (A, B):
+        adb(d, 'shell', 'cmd', 'bluetooth_manager', 'enable'); print(sh(sdk('adb'), '-s', d, 'install', '-r', APK, t=180).stdout)
+        for p in ('SCAN', 'CONNECT', 'ADVERTISE'): adb(d, 'shell', 'pm', 'grant', PKG, f'android.permission.BLUETOOTH_{p}')
+        adb(d, 'logcat', '-c'); adb(d, 'shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
+    for d in (A, B): wait(d, 'Dominio Mundial', 120); shot(d, '1-inicio')
+    wait(A, 'Crear partida por Bluetooth', tap=True); wait(A, 'Abrir partida', tap=True); wait(A, 'Esperando jugadores')
+    wait(B, 'Unirme por Bluetooth', tap=True); wait(B, 'Buscar partidas', tap=True); wait(B, 'Partida de', 90, tap=True)
+    wait(B, 'Estás en la partida', 60); shot(A, '2-sala'); shot(B, '2-sala')
+    for _ in range(3): adb(A, 'shell', 'input', 'swipe', '500', '1700', '500', '500', '300')
+    end = time.time() + 40
+    while True: # «Empezar» exacto
+        n = [b for s, b in nodes(A) if s.strip() == 'Empezar' and b[3] > b[1]]
+        if n: b = n[0]; adb(A, 'shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); break
+        if time.time() > end: raise RuntimeError('no está Empezar')
+        time.sleep(1)
+    wait(A, 'Te quedan'); wait(B, 'Juega'); shot(A, '3-tablero'); shot(B, '3-tablero')
+    wait(B, 'Te quedan', 120); shot(B, '4-turno'); print('BLUETOOTH OK')
+finally:
+    for d in (A, B):
+        shot(d, '9-final'); log = adb(d, 'logcat', '-d', t=120); open(f'{OUT}/{d}-logcat.txt', 'w').write(log)
+        f = [l for l in log.splitlines() if 'FATAL EXCEPTION' in l or ('chromium' in l and 'CONSOLE' in l)]; print(d, 'errores:', f[:10])
+        sh(sdk('adb'), '-s', d, 'emu', 'kill')

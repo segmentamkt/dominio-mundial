@@ -1,0 +1,51 @@
+name: Crear app
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: write }
+concurrency: { group: app, cancel-in-progress: true }
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: for m in mundial clasico paises; do node tools/test-engine.cjs $m & p="$p $!"; done; for i in $p; do wait $i; done
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Compilar y firmar
+        env: { LLAVE_B64: '${{ secrets.LLAVE_B64 }}', CLAVE: '${{ secrets.CLAVE }}', NUMERO: '${{ github.run_number }}' }
+        run: |
+          echo "$LLAVE_B64" | base64 -d > "$RUNNER_TEMP/llave.p12"
+          cd android && LLAVE="$RUNNER_TEMP/llave.p12" gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Dominio.apk"
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$GITHUB_WORKSPACE/Dominio.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: Dominio.apk }
+      - name: Publicar descarga
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "v1.${{ github.run_number }}" Dominio.apk --title "Dominio Mundial 1.${{ github.run_number }}" --notes "Descarga Dominio.apk en tu Android, ábrelo y permite la instalación."
+  prueba-bluetooth:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: python3 tools/prueba-bluetooth.py Dominio.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pantallas, path: pantallas }
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -project ios/Dominio.xcodeproj -target Dominio -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -40; exit ${PIPESTATUS[0]}
+        shell: bash
