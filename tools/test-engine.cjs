@@ -9,6 +9,10 @@ assert.deepEqual([0,1,2,3,4,5,8,13,14,40].map(E.setValue),[4,6,8,10,15,20,35,60,
 let s=E.create(P(2),{rng});const mine=s.owner.indexOf(0),other=s.owner.indexOf(1);
 assert(E.apply(s,1,{type:'place',t:other,n:1}));for(const a of[null,{},{type:'place',t:other,n:1},{type:'roll'},{type:'attack',from:0,to:1,n:1},{type:'endTurn'},...[0,-5,1.5,1e9,'3',null].map(n=>({type:'place',t:mine,n}))])assert(E.apply(s,0,a));
 assert(!JSON.stringify(E.view(s,0)).includes('"deck":['));
+// Batalla: dados elegidos, bajas por comparación y traslado al conquistar.
+{const f=M.terr.findIndex(t=>t.adj.length),t=M.terr[f].adj[0],mk=(a,d)=>{const s=E.create(P(2),{rng});s.phase='attack';s.turn=0;s.pool=0;s.owner[f]=0;s.owner[t]=1;s.troops[f]=a;s.troops[t]=d;assert.equal(E.apply(s,0,{type:'attack',from:f,to:t}),null);return s};
+ for(let i=0;i<3000;i++){const a=2+i%9,d=1+i%4,k=1+i%3,s=mk(a,d),e=E.apply(s,0,{type:'roll',dice:k},rng);if(k>a-1){assert(e);continue}assert.equal(e,null);const l=s.last;assert.equal(l.A.length,k);assert.equal(l.D.length,Math.min(2,d));assert.equal(l.la+l.ld,Math.min(k,l.D.length));assert.equal(l.ld,l.D.filter((x,j)=>j<k&&l.A[j]>x).length);assert.equal(l.ta,a-l.la);assert.equal(l.td,d-l.ld)}
+ const s=mk(7,1);const hi=()=>.99,seq=[.99,.99,.99,0];assert.equal(E.apply(s,0,{type:'roll'},()=>seq.shift()??hi()),null);assert.equal(s.phase,'occupy');assert.equal(s.occupy.max,6);for(const n of[0,7,1.5,null])assert(E.apply(s,0,{type:'occupy',n}));assert(E.apply(s,0,{type:'endAttack'}));assert.equal(E.apply(s,0,{type:'occupy',n:4}),null);assert.deepEqual([s.troops[f],s.troops[t],s.phase],[3,4,'attack']);for(const x of[0,4,'2'])assert(E.apply(mk(9,2),0,{type:'roll',dice:x}))}
 let sum=0;const T0=Date.now();
 for(const turns of[5,10,20,0])for(const[n,teams]of kind!=='clasico'?[[2],[4],[6]]:[[2],[3],[4],[4,true]]){const G=kind==='paises'?8:60,r=[];let stuck=0,tie=0;for(let g=0;g<G;g++){s=E.create(P(n),{turns,teams,rng});let k=0;
  while(s.phase!=='over'&&k++<60000){if(rng()<.003)E.timeout(s,rng);else{const e=E.apply(s,s.turn,E.bot(s),rng);assert.equal(e,null,e)}

@@ -4,8 +4,9 @@ const APK='https://github.com/segmentamkt/dominio-mundial/releases/latest/downlo
 const TYPES=['Infantería','Caballería','Artillería','Comodín'],SAVE='partida2';
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
 const myId=(Net.kind==='simulado'?null:store.get('id'))||(()=>{const i=Date.now().toString(36)+Math.random().toString(36).slice(2,8);store.set('id',i);return i})();
-let mode=null,state=null,me=0,sel=null,dst=null,amt=1,lobby=null,hostPeer=null,botTimer=null,peers={},found={};
+let mode=null,state=null,me=0,sel=null,dst=null,lobby=null,hostPeer=null,botTimer=null,peers={},found={};
 let E,MAP,T,G,byArea,contP,decor;
+let anim=false,deal=null,placing=null,mvKey='',autoTimer=null,auto=true; // batalla en curso, reparto inicial y selector de tropas
 // Crea elementos sin interpretar HTML: los nombres llegan de otros celulares.
 function h(tag,p={},...kids){const e=document.createElement(tag);for(const k in p){if(k==='class')e.className=p[k];else if(k==='style')e.style.cssText=p[k];else if(k in e)e[k]=p[k];else e.setAttribute(k,p[k])}e.append(...kids.flat().filter(x=>x!=null&&x!==false));return e}
 const btn=(t,f,c='',p={})=>h('button',{class:c,onclick:f,...p},t);
@@ -30,8 +31,12 @@ function clampCam(){cam.z=Math.max(minZ(),Math.min(MAP.classic?4:90,cam.z));cons
 const sx=x=>(x-cam.x)*cam.z+CX(),sy=y=>(y-cam.y)*cam.z+CY();
 function focus(i,z){if(z)cam.z=Math.max(cam.z,z);cam.x=T[i].x;cam.y=T[i].y;clampCam()}
 function targets(){if(!state||sel==null||!mine())return new Set();if(state.phase==='attack')return new Set(T[sel].adj.filter(j=>!E.ally(state,state.owner[j],state.turn)));if(state.phase==='fortify')return E.reach(state,sel);return new Set()}
-function render(){requestAnimationFrame(render);if(!dirty)return;dirty=false;
- const r=cv.width/VW,z=cam.z,tg=targets(),dim=tg.size>0,W=MAP.W,top=MAP.top,H=MAP.bot-top;
+// Territorios desde donde se puede atacar o mover: los demás se oscurecen, como en el original.
+function usable(){const s=state,o=new Set();if(mine()&&(s.phase==='attack'||s.phase==='fortify'))s.owner.forEach((p,i)=>{if(p===s.turn&&s.troops[i]>1&&T[i].adj.some(j=>s.phase==='attack'?!E.ally(s,s.owner[j],p):s.owner[j]===p))o.add(i)});return o}
+const DEAL=3400,hidden=i=>deal&&deal.rank[i]*DEAL/E.N>Date.now()-deal.t;
+function startDeal(){const o=T.map((_,i)=>i).sort(()=>Math.random()-.5),rank=[];o.forEach((i,k)=>rank[i]=k);deal={t:Date.now(),rank};setTimeout(()=>{deal=null;dirty=true;if(state)refresh()},DEAL+250)}
+function render(){requestAnimationFrame(render);if(deal)dirty=true;if(!dirty||anim)return;dirty=false;
+ const r=cv.width/VW,z=cam.z,tg=targets(),dim=!!state&&mine()&&!deal&&(state.phase==='attack'||state.phase==='fortify'),lit=dim&&sel==null?usable():tg,W=MAP.W,top=MAP.top,H=MAP.bot-top;
  cx.setTransform(r,0,0,r,0,0);cx.fillStyle='#bda26a';cx.fillRect(0,0,VW,VH);
  // Pergamino con óvalo y rayos, en coordenadas del tablero.
  const world=()=>cx.setTransform(r*z,0,0,r*z,r*(CX()-cam.x*z),r*(CY()-cam.y*z));world();
@@ -42,31 +47,31 @@ function render(){requestAnimationFrame(render);if(!dirty)return;dirty=false;
  const L=cam.x-(CX())/z,R=L+VW/z,U=cam.y-CY()/z,D=U+VH/z,vis=i=>{const b=G[i].b;return b[2]>L&&b[0]<R&&b[3]>U&&b[1]<D};
  cx.strokeStyle='#1d1408';cx.lineWidth=1.6/z;cx.setLineDash([6/z,4/z]);cx.beginPath();for(const[,,a,b,c,d]of MAP.sea){cx.moveTo(a,b);cx.lineTo(c,d);if(c<0||c>W){const w=c<0?W:-W;cx.moveTo(a+w,b);cx.lineTo(c+w,d)}}cx.stroke();cx.setLineDash([]);
  const hp=cx.createPattern(Art.hatch(),'repeat');hp.setTransform(new DOMMatrix().scale(.5/z));
- for(const i of byArea)if(vis(i)){const p=G[i].p;cx.globalAlpha=dim&&i!==sel&&!tg.has(i)?.5:1;cx.fillStyle=state?col(state.owner[i])[2]:'#d8d4ca';cx.fill(p,'evenodd');cx.fillStyle=hp;cx.fill(p,'evenodd');cx.strokeStyle='#2a2013';cx.lineWidth=1.1/z;cx.stroke(p)}
+ for(const i of byArea)if(vis(i)){const p=G[i].p;cx.fillStyle=state&&!hidden(i)?col(state.owner[i])[2]:'#e4e2dc';cx.fill(p,'evenodd');cx.fillStyle=hp;cx.fill(p,'evenodd');if(dim&&i!==sel&&!lit.has(i)){cx.fillStyle='rgba(34,24,8,.5)';cx.fill(p,'evenodd')}cx.strokeStyle='#2a2013';cx.lineWidth=1.1/z;cx.stroke(p)}
  cx.globalAlpha=1;const cw=MAP.classic?Math.max(2.2,Math.min(5,z*9)):0;for(const c of contP){cx.strokeStyle='rgba(20,12,4,.55)';cx.lineWidth=(cw+1.6)/z;cx.stroke(c.p);cx.strokeStyle=c.color;cx.lineWidth=cw/z;cx.stroke(c.p)}
  cx.strokeStyle='#fff';cx.lineWidth=2.4/z;for(const i of tg)if(vis(i))cx.stroke(G[i].p);if(sel!=null&&state){cx.strokeStyle='#fff7a8';cx.lineWidth=4/z;cx.stroke(G[sel].p)}
  cx.setTransform(r,0,0,r,0,0);shown=[];cx.textAlign='center';cx.textBaseline='middle';
  for(const c of contP){const x=sx(c.at[0]),y=sy(c.at[1]),k=Math.max(.75,Math.min(1.25,z*2.6)),w=42*k,q=30*k;cx.fillStyle='rgba(35,25,12,.82)';cx.strokeStyle=c.color;cx.lineWidth=2;cx.beginPath();cx.roundRect(x-w/2,y-q/2,w,q,4);cx.fill();cx.stroke();cx.fillStyle='#fff';cx.font=`700 ${10*k}px system-ui,sans-serif`;cx.fillText('Bonus',x,y-7*k);cx.font=`800 ${13*k}px system-ui,sans-serif`;cx.fillText('+'+c.bonus,x,y+6*k)}
- if(!state)return;MAP.classic?soldiers(z,tg,dim,r):badges(z,tg,dim,r)}
+ if(!state)return;MAP.classic?soldiers(z,tg,false,r):badges(z,tg,false,r)}
 function balloon(i,x,y,q,hot,ax,ay){const c=col(state.owner[i]),s=String(state.troops[i]);q=s.length>2?q*1.25:q;cx.fillStyle=c[0];cx.strokeStyle=hot?'#fff':'#1d1408';cx.lineWidth=hot?2.2:1.2;if(ax!=null){cx.beginPath();cx.moveTo(x-q*.45,y+q*.6);cx.lineTo(ax,ay);cx.lineTo(x+q*.25,y+q*.8);cx.fill();cx.stroke()}cx.beginPath();cx.arc(x,y,q,0,7);cx.fill();cx.stroke();cx.fillStyle=c[1];cx.font=`800 ${q*1.25}px system-ui,sans-serif`;cx.fillText(s,x,y+q*.06)}
 function label(i,x,y){cx.font='700 12px system-ui,sans-serif';cx.lineWidth=3.5;cx.strokeStyle='#1d1408';cx.strokeText(T[i].n,x,y);cx.fillStyle='#fff';cx.fillText(T[i].n,x,y)}
 function soldiers(z,tg,dim,r){const s=Math.max(17,Math.min(54,z*(MAP.dense?72:62))),q=Math.max(7.5,Math.min(15,s*.4)),dots=[],on=(x,y)=>x>-60&&x<VW+60&&y>-60&&y<VH+60,X=i=>sx(T[i].x),Y=i=>sy(T[i].y),hot=i=>i===sel||i===dst||tg.has(i);
  // En mapas con muchos países, los que se ven muy pequeños muestran solo el número; al acercar aparece el soldado.
- const small=i=>MAP.dense&&T[i].r*z<8.5,all=T.map((_,i)=>i).filter(i=>on(X(i),Y(i))),free=(x,y,k)=>!shown.some(o=>Math.hypot(o.x-x,o.y-y)<o.q+k);
+ const small=i=>MAP.dense&&T[i].r*z<8.5,all=T.map((_,i)=>i).filter(i=>on(X(i),Y(i))&&!hidden(i)),free=(x,y,k)=>!shown.some(o=>Math.hypot(o.x-x,o.y-y)<o.q+k);
  for(const i of all.filter(i=>!small(i)).sort((a,b)=>T[a].y-T[b].y)){const x=X(i),y=Y(i);cx.globalAlpha=dim&&!hot(i)?.55:1;const m=Art.sprite(Art.kind(state.troops[i]),col(state.owner[i])[0],Math.round(s*r));cx.drawImage(m,x-s-q*.3,y+s*.55-s*1.85,s*2,s*2);balloon(i,x+q*.9,y-s*.62,q,hot(i),x-q*.1,y-s*.1);shown.push({i,x:x+q*.9,y:y-s*.62,q})}
  for(const i of all.filter(small).sort((a,b)=>hot(b)-hot(a)||T[b].r-T[a].r)){const x=X(i),y=Y(i);if(!hot(i)&&!free(x,y,7.5)){dots.push(i);continue}cx.globalAlpha=dim&&!hot(i)?.55:1;balloon(i,x,y,8,hot(i));shown.push({i,x,y,q:8})}
  cx.globalAlpha=1;for(const i of dots){cx.beginPath();cx.arc(X(i),Y(i),3,0,7);cx.fillStyle=col(state.owner[i])[0];cx.fill();cx.strokeStyle='#1d1408';cx.lineWidth=1;cx.stroke()}
  const lab=i=>label(i,X(i),Y(i)+(small(i)?17:s*.55+9)),zl=MAP.dense?.42:.62;if(z>zl)for(const i of all)if(i!==sel&&i!==dst&&(!MAP.dense||T[i].r*z>17))lab(i);for(const i of new Set([sel,dst]))if(i!=null)lab(i)}
-function badges(z,tg,dim){const dots=[];for(const i of new Set([dst,sel,...tg,...byArea].filter(i=>i!=null))){const x=sx(T[i].x),y=sy(T[i].y);if(x<-20||x>VW+20||y<-20||y>VH+20)continue;const q=state.troops[i]>99?14:11;if(shown.some(o=>Math.hypot(o.x-x,o.y-y)<o.q+q+1)){dots.push([i,x,y]);continue}shown.push({i,x,y,q})}
+function badges(z,tg,dim){const dots=[];for(const i of new Set([dst,sel,...tg,...byArea].filter(i=>i!=null))){const x=sx(T[i].x),y=sy(T[i].y);if(x<-20||x>VW+20||y<-20||y>VH+20||hidden(i))continue;const q=state.troops[i]>99?14:11;if(shown.some(o=>Math.hypot(o.x-x,o.y-y)<o.q+q+1)){dots.push([i,x,y]);continue}shown.push({i,x,y,q})}
  for(const[i,x,y]of dots)if(T[i].r*z<5){cx.beginPath();cx.arc(x,y,3,0,7);cx.fillStyle=col(state.owner[i])[0];cx.fill();cx.strokeStyle='#1d1408';cx.lineWidth=1;cx.stroke()}
  for(const{i,x,y,q}of shown){const hot=i===sel||i===dst||tg.has(i);cx.globalAlpha=dim&&!hot?.55:1;balloon(i,x,y,Math.min(q,11),hot);if(z>6&&T[i].r*z>16||i===sel||i===dst)label(i,x,y+q+9)}cx.globalAlpha=1}
 function hit(x,y){const near=()=>{let b=null,d=1e9;for(const o of shown){const e=Math.hypot(o.x-x,o.y-y);if(e<o.q+3&&e<d){d=e;b=o.i}}return b};let b=MAP.classic?null:near();if(b!=null)return b;
  const wx=(x-CX())/cam.z+cam.x,wy=(y-CY())/cam.z+cam.y;cx.save();cx.setTransform(1,0,0,1,0,0);for(let k=byArea.length-1;k>=0;k--)if(cx.isPointInPath(G[byArea[k]].p,wx,wy,'evenodd')){b=byArea[k];break}cx.restore();if(b!=null)return b;b=near();if(b!=null)return b;
  let bd=26;T.forEach((t,i)=>{const d=Math.hypot(sx(t.x)-x,sy(t.y)-y);if(d<bd){bd=d;b=i}});return b}
-const ptr=new Map();let moved=0,pinch=0;
-cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);if(!ptr.size)moved=0;ptr.set(e.pointerId,[e.clientX,e.clientY]);if(ptr.size>1)moved=99;pinch=0});
+const ptr=new Map();let moved=0,pinch=0,holdT=null;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);if(!ptr.size)moved=0;ptr.set(e.pointerId,[e.clientX,e.clientY]);if(ptr.size>1)moved=99;pinch=0;clearTimeout(holdT);const x=e.clientX,y=e.clientY;holdT=setTimeout(()=>{if(ptr.size===1&&moved<=8&&hold(hit(x,y)))moved=99},480)});
 cv.addEventListener('pointermove',e=>{const o=ptr.get(e.pointerId);if(!o)return;const n=[e.clientX,e.clientY];if(ptr.size===1){moved+=Math.hypot(n[0]-o[0],n[1]-o[1]);if(moved>8){cam.x-=(n[0]-o[0])/cam.z;cam.y-=(n[1]-o[1])/cam.z;clampCam()}}ptr.set(e.pointerId,n);if(ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)zoomAt((a[0]+b[0])/2,(a[1]+b[1])/2,d/pinch);pinch=d}});
-const up=e=>{if(ptr.delete(e.pointerId)&&!ptr.size&&moved<=8&&e.type==='pointerup')tap(hit(e.clientX,e.clientY));pinch=0};
+const up=e=>{clearTimeout(holdT);if(ptr.delete(e.pointerId)&&!ptr.size&&moved<=8&&e.type==='pointerup')tap(hit(e.clientX,e.clientY));pinch=0};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,Math.exp(-e.deltaY*.002))},{passive:false});
 function zoomAt(x,y,k){const wx=(x-CX())/cam.z+cam.x,wy=(y-CY())/cam.z+cam.y;cam.z*=k;clampCam();cam.x=wx-(x-CX())/cam.z;cam.y=wy-(y-CY())/cam.z;clampCam()}
@@ -77,73 +82,107 @@ let gate=false; // en un solo celular con varias personas: espera a que lo recib
 const mine=()=>state&&state.phase!=='over'&&!cur().bot&&!gate&&(mode==='local'||state.turn===me);
 function send(a){if(!mine())return;if(mode==='client')return Net.send(hostPeer,{t:'act',a});const e=E.apply(state,state.turn,a);if(e)return toast(e);changed()}
 let deadline=0,turnKey='';
-function clockCheck(){if(!state||mode==='client')return;const k=`${state.turn}/${state.round}/${state.phase==='setup'}`;if(k!==turnKey){turnKey=k;deadline=Date.now()+state.clock*1000;if(mode==='local'&&!cur().bot&&humans()>1&&state.phase!=='over'){gate=true;passPhone()}}}
-setInterval(()=>{if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot){const x=gate?'':Math.max(0,Math.ceil((deadline-Date.now())/1000))+' s';if(e.textContent!==x)e.textContent=x}if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
+function clockCheck(){if(!state||mode==='client')return;const k=`${state.turn}/${state.round}/${state.phase==='setup'}`;if(k!==turnKey){turnKey=k;deadline=Date.now()+state.clock*1000+(deal?DEAL:0);if(mode==='local'&&!cur().bot&&humans()>1&&state.phase!=='over'){gate=true;deal?setTimeout(()=>state&&gate&&passPhone(),DEAL):passPhone()}}}
+setInterval(()=>{if(!state||!state.clock||state.phase==='over')return;const e=$('.plate.on small');if(e&&!cur().bot){const x=gate?'':Math.max(0,Math.min(state.clock,Math.ceil((deadline-Date.now())/1000)))+' s';if(e.textContent!==x)e.textContent=x}if(mode!=='client'&&!gate&&!cur().bot&&Date.now()>deadline){toast(`Se acabó el tiempo de ${cur().name}`);if($('#modal').dataset.k==='cards')closeModal();E.timeout(state);changed()}},250);
 function passPhone(){modal('gate',h('h2',{},`Turno de ${cur().name}`),h('p',{},'Pásale el celular. El tiempo empieza al tocar el botón.'),btn('Empezar turno',()=>{gate=false;deadline=Date.now()+state.clock*1000;closeModal();refresh()},'main'))}
-const watched=()=>{const b=state.battle||state.last;return b&&(!cur().bot||mode!=='local'||!state.players[b.q]?.bot)};
-function changed(){clockCheck();if(mode!=='client'){if(state.phase==='over')store.del(SAVE);else store.set(SAVE,{mode,state,seats:lobby?.seats});if(mode==='host')broadcast();clearTimeout(botTimer);
-  if(state.phase!=='over'&&cur().bot){const l=state.last;const d=state.phase==='battle'?(watched()?750:90):state.phase==='setup'?60:l?.end&&watched()?1300:320;botTimer=setTimeout(()=>{const e=E.apply(state,state.turn,E.bot(state));if(e)console.error('bot',e);changed()},d)}}
+// Ritmo del original: espera, giran los dados, pelean y quedan unos segundos para parar o retirarse.
+const T_FIRST=1900,T_SPIN=560,T_FIRE=420,T_FALL=480,T_NEXT=1750,T_ROLL=T_SPIN+T_FIRE+T_FALL;
+const boring=b=>state.players[b.p??state.turn].bot&&state.players[b.q].bot; // máquina contra máquina: se resuelve sin ventana
+let clockV=-1;
+function changed(){clockCheck();if(mode!=='client'){const l=state.last;
+  if(state.v!==clockV){clockV=state.v;if(l?.type==='battle')deadline+=T_ROLL+(l.end?600:T_NEXT);else if(l?.type==='attack')deadline+=T_FIRST} // la batalla no gasta el tiempo del turno
+  if(state.phase==='over')store.del(SAVE);else store.set(SAVE,{mode,state,seats:lobby?.seats});if(mode==='host')broadcast();clearTimeout(botTimer);
+  if(state.phase!=='over'&&cur().bot){const fight=state.battle||(l?.type==='battle'&&l),seen=fight&&!boring(fight);
+   const d=deal?DEAL+500:state.phase==='battle'?(seen?(state.battle.A.length?T_ROLL+T_NEXT:T_FIRST):90):l?.type==='battle'&&seen?T_ROLL+2400:state.phase==='setup'?60:320;
+   botTimer=setTimeout(()=>{const e=E.apply(state,state.turn,E.bot(state));if(e)console.error('bot',e);changed()},d)}}
  refresh()}
-let auto=true,autoTimer=null,prev={turn:-1,phase:'',v:-1};
-function refresh(){const l=state.last,fresh=state.v!==prev.v;
- if(state.turn!==prev.turn||(state.phase!==prev.phase&&!['battle'].includes(prev.phase)&&state.phase!=='battle')){if(state.turn!==prev.turn||state.phase==='fortify')sel=dst=null;if(state.turn!==prev.turn&&mine()&&mode!=='local')toast('Es tu turno')}
- if(fresh&&l?.type==='battle'&&l.end){if(mine()){sel=l.won&&state.troops[l.to]>1?l.to:state.troops[l.from]>1?l.from:null;dst=null}if(l.out)toast(`${state.players[l.p].name} eliminó a ${state.players[l.q].name}`)}
+let prev={turn:-1,phase:'',v:-1},stage='';
+function refresh(){const l=state.last,fresh=state.v!==prev.v;if(fresh&&l?.type==='battle'&&prev.v>=0&&!boring(l)){prev.v=state.v;return roll(l)}if(!anim)settle(fresh)}
+function settle(fresh){const l=state.last;
+ if(state.turn!==prev.turn||state.phase!==prev.phase&&state.phase!=='battle'){sel=dst=null;placing=null}
  if(fresh&&l?.type==='trade'&&!mine())toast(`${state.players[l.p].name} cambió cartas por ${l.n} tropas`);
- if(state.phase==='battle'&&prev.phase!=='battle')auto=true;
- clearTimeout(autoTimer);if(state.phase==='battle'&&mine()&&auto)autoTimer=setTimeout(()=>send({type:'roll'}),state.battle.A.length?850:600);
  if(state.phase==='over'&&prev.phase!=='over')setTimeout(()=>state&&winner(),l?.type==='battle'?1500:300);
  prev={turn:state.turn,phase:state.phase,v:state.v};
- if(sel!=null&&mine()&&state.owner[sel]!==state.turn)sel=null;if(dst!=null&&!targets().has(dst))dst=null;
- drawPlates();drawPanel();drawBattle(fresh);dirty=true}
-function tap(i){if(!state||gate)return;if(i==null){sel=dst=null;return refresh()}
+ if(sel!=null&&mine()&&state.owner[sel]!==state.turn)sel=null;if(dst!=null&&!targets().has(dst))dst=null;if(placing!=null&&(!mine()||!state.pool||state.owner[placing]!==state.turn))placing=null;
+ // Anuncios grandes al cambiar de etapa.
+ if(mine()&&!deal){const ph=['battle','occupy'].includes(state.phase)?'attack':state.phase,k=`${state.turn}/${state.round}/${ph}`;if(k!==stage){stage=k;const n=cur().name;
+  ({setup:()=>banner(n,`Tienes ${state.pool} tropas nuevas`),reinforce:()=>banner(n,`Tienes ${state.pool} tropas para colocar`),attack:()=>state.phase==='attack'&&banner(n,'comienza a atacar'),fortify:()=>banner(n,'Moviliza tus tropas para fortificar')})[ph]?.()}}
+ drawPlates();drawPanel();drawBattle();drawMover();dirty=true}
+let bq=[],bt=null;
+function banner(a,b,ms=1500){bq.push([a,b,ms]);if(bq.length>3)bq.splice(1,1);if(!bt)nextBanner()}
+function nextBanner(){const B=$('#banner'),x=bq.shift();if(!x){bt=null;B.hidden=true;return}B.hidden=false;B.style.setProperty('--ms',x[2]+'ms');B.replaceChildren(h('div',{},h('small',{},x[0]),x[1]&&h('strong',{},x[1])));bt=setTimeout(nextBanner,x[2])}
+function clearShow(){clearTimeout(bt);bt=null;bq=[];$('#banner').hidden=$('#battle').hidden=$('#mover').hidden=true;clearTimeout(autoTimer);clearTimeout(warTimer);clearInterval(spinT);anim=false;war=null;deal=null;placing=null;mvKey='';stage='';clockV=-1}
+function hold(i){if(i==null||!state||deal||!mine()||!['setup','reinforce'].includes(state.phase)||state.owner[i]!==state.turn||cur().cards.length>=5)return false;sel=placing=i;refresh();return true}
+function tap(i){if(!state||gate||deal||anim)return;if(i==null){sel=dst=null;return refresh()}
  if(!mine()){sel=i;return refresh()}const own=state.owner[i]===state.turn,ph=state.phase;
- if(ph==='battle')return;
+ if(ph==='battle'||ph==='occupy')return;
  if(ph==='setup'||ph==='reinforce'){sel=own?i:null;if(!own){toast('Coloca tropas solo en tus territorios');return refresh()}if(cur().cards.length>=5)return cardsModal();return send({type:'place',t:i,n:1})}
- if(sel!=null&&targets().has(i)){dst=i;amt=state.troops[sel]-1}else if(i===sel){sel=dst=null}else{sel=own?i:null;dst=null;if(!own)toast(`${T[i].n}: ${state.players[state.owner[i]].name}, ${state.troops[i]} ${state.troops[i]===1?'tropa':'tropas'}`);else if(state.troops[i]<2)toast(ph==='attack'?'Necesitas al menos dos tropas para atacar':'Aquí no hay tropas de sobra')}
+ if(sel!=null&&targets().has(i)){if(ph==='attack')return send({type:'attack',from:sel,to:i});dst=i}else if(i===sel){sel=dst=null}else{sel=own?i:null;dst=null;if(!own)toast(`${T[i].n}: ${state.players[state.owner[i]].name}, ${state.troops[i]} ${state.troops[i]===1?'tropa':'tropas'}`);else if(state.troops[i]<2)toast(ph==='attack'?'Necesitas al menos dos tropas para atacar':'Aquí no hay tropas de sobra')}
  refresh()}
 
 /* ---------- Información y acciones ---------- */
 function drawPlates(){$('#side').hidden=false;const s=state;$('#players').replaceChildren(...s.players.map((p,i)=>{const pc=Math.round(E.count(s,i)/E.N*100),n=Array.isArray(p.cards)?p.cards.length:p.cards,on=i===s.turn&&s.phase!=='over';
  return h('button',{class:`plate ${on?'on':''} ${p.alive?'':'dead'}`,onclick:()=>playerInfo(i)},h('i',{style:`background:${COLORS[p.color][2]}`},icon(0,COLORS[p.color][0],30)),h('span',{},p.name),h('small',{},on&&s.clock&&!p.bot?'':`${n} 🂠`),h('div',{class:'bar'},h('b',{style:`width:${pc}%;background:${COLORS[p.color][0]}`}),h('em',{},pc+' %')))}))}
-const slider=(min,max)=>{amt=Math.max(min,Math.min(max,amt));const b=h('span',{class:'big'},amt);return h('div',{class:'row'},h('input',{class:'grow',type:'range',min,max,value:amt,'aria-label':'Tropas',oninput:e=>{amt=+e.target.value;b.textContent=amt}}),b)};
+// Selector de tropas entre dos lugares: colocar varias, ocupar lo conquistado o fortificar.
+function drawMover(){const M=$('#mover'),s=state;let o=null;
+ if(mine()&&s.phase==='occupy'){const{from,to,max}=s.occupy;o={dim:1,a:'Moviliza tus tropas al territorio conquistado.',b:`${T[from].n} y ${T[to].n}`,l:T[from].n,r:T[to].n,L:s.troops[from]+1,R:0,max,ok:n=>send({type:'occupy',n})}}
+ else if(mine()&&placing!=null)o={dim:1,a:'Colocando tropas en',b:T[placing].n,l:'Reservas',r:T[placing].n,L:s.pool,R:s.troops[placing],max:s.pool,ok:n=>{const t=placing;placing=null;send({type:'place',t,n})},no:()=>{placing=null;refresh()}};
+ else if(mine()&&s.phase==='fortify'&&dst!=null&&s.troops[sel]>1)o={l:T[sel].n,r:T[dst].n,L:s.troops[sel],R:s.troops[dst],max:s.troops[sel]-1,ok:n=>send({type:'fortify',from:sel,to:dst,n}),no:()=>{dst=null;refresh()}};
+ if(!o){M.hidden=true;mvKey='';return}const k=`${s.v}/${s.phase}/${placing}/${sel}/${dst}`;if(k===mvKey)return;mvKey=k;M.hidden=false;M.className=o.dim?'dim':'';let n=o.max;
+ const c=p=>`background:${col(s.turn)[0]};color:${col(s.turn)[1]}`,x=h('b',{class:'ball',style:c()}),y=h('b',{class:'ball',style:c()}),paint=()=>{x.textContent=o.L-n;y.textContent=o.R+n},bar=h('input',{type:'range',min:1,max:o.max,value:n,'aria-label':'Tropas que pasan',oninput:e=>{n=+e.target.value;paint()}}),step=d=>()=>{n=Math.max(1,Math.min(o.max,n+d));bar.value=n;paint()};paint();
+ M.replaceChildren(o.a?h('div',{class:'say'},h('small',{},o.a),h('strong',{},o.b)):'',h('div',{class:'move'},h('div',{class:'ends'},h('span',{},o.l),h('span',{},o.r)),h('div',{class:'track'},x,btn('−',step(-1),'',{'aria-label':'Una menos'}),bar,btn('+',step(1),'',{'aria-label':'Una más'}),y),h('div',{class:'row'},btn('Aceptar',()=>o.ok(n),'green grow'),o.no&&btn('Cancelar',o.no,'red grow'))))}
 const place=i=>`${T[i].n} (${state.troops[i]})`;
 const stamp=c=>h('span',{class:'stamp'},E.cardType(c)===3?'🌍':icon(E.cardType(c),'#7a6038',27));
 function handOf(){if(mode==='local'){return cur().bot?(humans()===1?state.players.find(p=>!p.bot).cards:[]):gate?[]:cur().cards}return state.players[me].cards}
-function lastText(){const l=state.last;if(!l)return'';const n=state.players[l.p].name;return{place:()=>`${n} colocó ${l.n} en ${T[l.t].n}`,battle:()=>l.won?`${n} conquistó ${T[l.to].n}`:`${T[l.from].n} atacó ${T[l.to].n}`,attack:()=>`${n} ataca ${T[l.to].n} desde ${T[l.from].n}`,retreat:()=>`${n} se retiró de ${T[l.to].n}`,fortify:()=>`${n} movió ${l.n} a ${T[l.to].n}`,trade:()=>`${n} cambió cartas por ${l.n} tropas`,timeout:()=>`A ${n} se le acabó el tiempo`}[l.type]?.()||''}
+function lastText(){const l=state.last;if(!l)return'';const n=state.players[l.p].name;return{place:()=>`${n} colocó ${l.n} en ${T[l.t].n}`,battle:()=>l.won?`${n} conquistó ${T[l.to].n}`:`${T[l.from].n} atacó ${T[l.to].n}`,attack:()=>`${n} ataca ${T[l.to].n} desde ${T[l.from].n}`,retreat:()=>`${n} se retiró de ${T[l.to].n}`,fortify:()=>`${n} movió ${l.n} a ${T[l.to].n}`,occupy:()=>`${n} ocupó ${T[l.to].n} con ${l.n}`,trade:()=>`${n} cambió cartas por ${l.n} tropas`,timeout:()=>`A ${n} se le acabó el tiempo`}[l.type]?.()||''}
 function drawPanel(){const P=$('#panel'),s=state,k=[],hand=handOf(),add=(...x)=>k.push(...x);
  const cards=h('button',{class:'slots',onclick:cardsModal,'aria-label':'Ver cartas'},hand.length?hand.map(stamp):'Sin cartas');
  if(s.phase==='over')add(h('h2',{},'Fin de la partida'),btn('Ver resultado',winner,'main'));
  else if(!mine())add(h('h2',{},`Juega ${cur().name}`),h('p',{},sel!=null?`${T[sel].n}: ${s.players[s.owner[sel]].name}, ${s.troops[sel]} tropas`:lastText()||'Esperando su jugada'));
- else if(s.phase==='setup'||s.phase==='reinforce'){const must=cur().cards.length>=5;add(h('h2',{},must?'Debes cambiar cartas':`Te quedan ${s.pool} tropas`));if(must)add(btn('Cambiar cartas',cardsModal,'main'));else{add(h('p',{},'Un toque en un territorio tuyo coloca una tropa.'));if(sel!=null)add(h('div',{class:'row'},s.pool>5&&btn('+5',()=>send({type:'place',t:sel,n:5}),'grow'),btn('Todas aquí',()=>send({type:'place',t:sel,n:s.pool}),'main grow')));if(s.phase==='reinforce'&&E.findSet(cur().cards))add(btn(`Cambiar cartas por ${E.setValue(s.sets)}`,cardsModal))}}
+ else if(s.phase==='setup'||s.phase==='reinforce'){const must=cur().cards.length>=5;add(h('h2',{},must?'Debes cambiar cartas':`Te quedan ${s.pool} tropas`));if(must)add(btn('Cambiar cartas',cardsModal,'main'));else{add(h('p',{},'Toca un territorio tuyo para colocar una. Mantén presionado para elegir cuántas.'));if(sel!=null)add(btn(`Colocar varias en ${T[sel].n}`,()=>hold(sel),'main'));if(s.phase==='reinforce'&&E.findSet(cur().cards))add(btn(`Cambiar cartas por ${E.setValue(s.sets)}`,cardsModal))}}
  else if(s.phase==='attack'){if(sel==null)add(h('h2',{},'Etapa de ataque'),h('p',{},'Toca un territorio tuyo con dos tropas o más y luego el que quieres atacar.'));
-  else if(dst==null)add(h('h2',{},place(sel)),h('p',{},s.troops[sel]<2?'Necesita al menos dos tropas.':targets().size?'Toca el territorio que vas a atacar.':'No limita con enemigos.'));
-  else add(h('h2',{},`${T[sel].n} contra ${place(dst)}`),h('p',{},'¿Con cuántas tropas atacas?'),slider(1,s.troops[sel]-1),btn('Atacar',()=>send({type:'attack',from:sel,to:dst,n:amt}),'main'));
+  else add(h('h2',{},place(sel)),h('p',{},s.troops[sel]<2?'Necesita al menos dos tropas.':targets().size?'Toca el territorio que vas a atacar.':'No limita con enemigos.'));
   add(btn('Pasar ataque',()=>send({type:'endAttack'}),'red'))}
  else if(s.phase==='battle')add(h('h2',{},'En batalla'));
- else{add(h('h2',{},'Fortificación'),h('p',{},sel==null?'Mueve tropas una vez: toca el origen.':dst!=null?`De ${T[sel].n} a ${T[dst].n}`:s.troops[sel]>1&&targets().size?`${place(sel)}: toca el destino.`:`${T[sel].n} no puede mover tropas.`));if(dst!=null&&s.troops[sel]>1)add(slider(1,s.troops[sel]-1),btn('Mover tropas',()=>send({type:'fortify',from:sel,to:dst,n:amt}),'main'));add(btn('Pasar fortificación',()=>send({type:'endTurn'}),'red'))}
+ else if(s.phase==='occupy')add(h('h2',{},'Territorio conquistado'),h('p',{},'Elige cuántas tropas pasan.'));
+ else{add(h('h2',{},'Fortificación'),h('p',{},sel==null?'Mueve tropas una vez: toca el origen.':dst!=null?`De ${T[sel].n} a ${T[dst].n}`:s.troops[sel]>1&&targets().size?`${place(sel)}: toca el destino.`:`${T[sel].n} no puede mover tropas.`));add(btn('Pasar fortificación',()=>send({type:'endTurn'}),'red'))}
  const left=s.turns?Math.max(0,s.turns-s.round+1):0;
  k.push(cards,h('div',{class:'note'},h('span',{},`3 cartas = ${E.setValue(s.sets)} tropas`),h('span',{},s.phase==='setup'?'Colocación':s.turns?(left===1?'Último turno':`Quedan ${left} turnos`):`Turno ${s.round}`)));
  P.replaceChildren(...k.filter(Boolean));const o=view.b+view.t+view.l;insets();if(o!==view.b+view.t+view.l)clampCam()}
 
 /* ---------- Batalla ---------- */
-let war=null,warTimer=null;
+let war=null,warTimer=null,spinT=null;
 const PIPS={1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
-const die=(n,c,lose)=>h('span',{class:'die'+(lose?' lose':''),style:`background:${c[0]}`,role:'img','aria-label':'Dado '+n},...Array.from({length:9},(_,i)=>h('u',{style:PIPS[n].includes(i)?`background:${c[1]}`:''})));
-function drawBattle(fresh){const B=$('#battle'),s=state,l=s.last,b=s.battle;
- if(b){clearTimeout(warTimer);war={...b,p:s.turn,def:b.def,now:[b.n,s.troops[b.to]]}}
- else if(fresh&&war&&(l?.type==='battle'&&l.end||l?.type==='retreat')){war={...war,A:l.A||war.A,D:l.D||war.D,la:l.la||0,ld:l.ld||0,now:[l.won?l.n:l.type==='retreat'?war.now[0]:0,l.won?0:s.troops[l.to]],end:l.won?'won':l.type};clearTimeout(warTimer);warTimer=setTimeout(()=>{war=null;B.hidden=true},l.type==='retreat'?700:1250)}
- else if(!fresh&&war?.end)return;else if(!b){war=null}
- const boring=war&&mode==='local'&&s.players[war.p].bot&&s.players[war.q].bot;
- if(!war||boring){B.hidden=true;return}
- const a=col(war.p),d=col(war.q),f=[h('canvas'),h('canvas')],me2=mine()&&b,A=war.A,D=war.D,n=Math.min(A.length,D.length),tot=war.now[0]+war.now[1]||1;
- const imDef=mode==='local'?!s.players[war.q].bot&&s.players[war.p].bot:war.q===me;
- const msg=war.end==='won'?`${T[war.to].n} conquistado`:war.end==='retreat'?'Retirada':war.end?'Ataque rechazado':me2?(auto?'Ataque automático':'Tira los dados'):imDef?'Estás siendo atacado':'Eres espectador en esta batalla';
- B.hidden=false;B.replaceChildren(h('div',{class:'war'},h('div',{class:'names'},h('span',{},T[war.from].n),h('span',{},T[war.to].n)),
-  h('div',{class:'power'},h('span',{style:`width:${war.now[0]/tot*100}%;background:${a[0]};color:${a[1]}`},war.now[0]),h('span',{style:`background:${d[0]};color:${d[1]}`},war.now[1])),
-  h('div',{class:'fields'},...f,h('div',{style:`background:${a[0]};color:${a[1]}`},'ATACANTE: '+s.players[war.p].name),h('div',{style:`background:${d[0]};color:${d[1]}`},'DEFENSOR: '+s.players[war.q].name)),
-  h('div',{class:'roll'},h('div',{},A.map((x,i)=>die(x,a,i>=n||x<=D[i]))),h('div',{class:'mid'},A.length?`Bajas: ${war.la} y ${war.ld}`:'Preparando dados'),h('div',{},D.map((x,i)=>die(x,d,i>=n||A[i]>x)))),
-  h('div',{class:'msg'},msg),me2&&h('div',{class:'row'},auto?btn('Parar automático',()=>{auto=false;clearTimeout(autoTimer);drawBattle(false)},'grow'):btn('Tirar dados',()=>send({type:'roll'}),'main grow'),!auto&&btn('Automático',()=>{auto=true;send({type:'roll'})},'grow'),btn('Retirada',()=>send({type:'retreat'}),'red grow'))));
- Art.field(f[0],a[0],'#9a8c5e',war.now[0],false,war.la>0);Art.field(f[1],d[0],'#8f9a63',war.now[1],true,war.ld>0)}
+const die=(n,c,a=0)=>h('span',{class:'die',style:`background:${c[0]};transform:rotate(${a}deg)`,role:'img','aria-label':'Dado '+n},...Array.from({length:9},(_,i)=>h('u',{style:PIPS[n].includes(i)?`background:${c[1]}`:''})));
+// Una tirada completa: giran, el ganador de cada pareja salta al centro, disparan y caen las bajas.
+function roll(l){clearTimeout(autoTimer);clearTimeout(warTimer);clearInterval(spinT);anim=true;const R=n=>1+Math.floor(Math.random()*n);
+ war={p:l.p,q:l.q,from:l.from,to:l.to,A:l.A,D:l.D,nA:l.ta+l.la,nD:l.td+l.ld,step:'spin'};
+ const spin=()=>{war.fa=l.A.map(()=>[R(6),R(90)-45]);war.fd=l.D.map(()=>[R(6),R(90)-45]);drawDice()};spin();drawBattle();spinT=setInterval(spin,80);
+ warTimer=setTimeout(()=>{clearInterval(spinT);war.step='fire';drawBattle();warTimer=setTimeout(()=>{Object.assign(war,{step:'fall',nA:l.ta,nD:l.td,la:l.la,ld:l.ld});drawBattle();
+  warTimer=setTimeout(()=>{if(!l.end){anim=false;war.step='wait';return settle(true)}war.step='end';drawBattle();warTimer=setTimeout(()=>{anim=false;war=null;ended(l);settle(true)},500)},T_FALL)},T_FIRE)},T_SPIN)}
+function ended(l){const S=state.players,hum=i=>mode==='local'?!S[i].bot:i===me,to=T[l.to].n;
+ if(l.won){if(hum(l.q))banner('Te han conquistado',to);else if(hum(l.p)&&state.phase!=='occupy')banner('Territorio conquistado',to);if(l.out)banner(S[l.p].name,`eliminó a ${S[l.q].name}`)}
+ else if(hum(l.p)||hum(l.q))banner(`${T[l.from].n} no tiene tropas para atacar ${to}`,'')}
+// Casillas de dados: atacante a la izquierda, bola o ganador en el centro, defensor a la derecha.
+function drawDice(){const D=$('#dice');if(!D||!war)return;const a=col(war.p),d=col(war.q),w=war,hole=(...k)=>h('span',{class:'hole'},...k),ball=()=>h('span',{class:'orb'});
+ if(!w.A.length)return D.replaceChildren(h('div',{class:'extra'}),h('div',{class:'line'},hole(die(3,a,-8)),hole(ball()),hole(die(4,d,8))),h('div',{class:'extra'}));
+ const spin=w.step==='spin',back=w.step==='wait'&&!auto&&mine(),n=Math.min(w.A.length,w.D.length),fa=i=>spin?die(w.fa[i][0],a,w.fa[i][1]):die(w.A[i],a),fd=i=>spin?die(w.fd[i][0],d,w.fd[i][1]):die(w.D[i],d);
+ D.replaceChildren(h('div',{class:'extra'},w.A.slice(n).map((_,i)=>fa(n+i))),h('div',{class:'lines'},Array.from({length:n},(_,i)=>{if(spin||back)return h('div',{class:'line'},hole(fa(i)),hole(ball()),hole(fd(i)));const win=w.A[i]>w.D[i];return h('div',{class:'line'},win?hole():hole(fa(i)),h('span',{class:'hole win'},win?fa(i):fd(i)),win?hole(fd(i)):hole())})),h('div',{class:'extra'},w.D.slice(n).map((_,i)=>fd(n+i))))}
+function drawBattle(){const B=$('#battle'),s=state,b=s.battle;
+ if(!anim){clearTimeout(autoTimer);if(!b||boring(b)){war=null;B.hidden=true;return}
+  if(!war||war.from!==b.from||war.to!==b.to){auto=true;war={A:b.A,D:b.D};clearTimeout(bt);bt=null;bq=[];$('#banner').hidden=true}
+  Object.assign(war,{p:s.turn,q:b.q,from:b.from,to:b.to,nA:s.troops[b.from],nD:s.troops[b.to],step:'wait',la:0,ld:0,sent:false});
+  if(mine()&&auto)autoTimer=setTimeout(()=>act({type:'roll'}),b.A.length?T_NEXT:T_FIRST)}
+ if(!war)return;const w=war,P=s.players,a=col(w.p),d=col(w.q),f=[h('canvas'),h('canvas')],me1=mode==='local'?!P[w.p].bot:w.p===me,me2=mode==='local'?!P[w.q].bot:w.q===me,off=w.step!=='wait'||!!w.sent||!mine(),tot=w.nA+w.nD||1;
+ const face=(p,c)=>h('div',{class:'face'},h('span',{},P[p].name),h('i',{style:`background:${c[2]}`},icon(0,c[0],44))),B1=(t,f,c)=>btn(t,f,c,{disabled:off});
+ B.hidden=false;B.replaceChildren(h('div',{class:'war'},h('div',{class:'power'},h('span',{},T[w.from].n),h('b',{class:'ball',style:`background:${a[0]};color:${a[1]}`},w.nA),h('div',{},h('u',{style:`width:${w.nA/tot*100}%;background:${a[0]}`}),h('u',{style:`flex:1;background:${d[0]}`})),h('b',{class:'ball',style:`background:${d[0]};color:${d[1]}`},w.nD),h('span',{},T[w.to].n)),
+  h('div',{class:'fields'},...f,h('div',{style:`background:${a[0]};color:${a[1]}`},'ATACANTES'),h('div',{style:`background:${d[0]};color:${d[1]}`},'DEFENSORES')),
+  h('div',{class:'roll'},face(w.p,a),h('div',{id:'dice'}),face(w.q,d)),
+  me1?auto?h('div',{class:'cmd'},B1('Parar auto-ataque',()=>{auto=false;clearTimeout(autoTimer);drawBattle()},'red'),h('span',{},'Ataque automático'),B1('Retirada',()=>act({type:'retreat'}),'gray'))
+   :h('div',{class:'cmd four'},[3,2,1].map(k=>btn(`Atacar con ${k} ${k>1?'dados':'dado'}`,()=>act({type:'roll',dice:k}),'red',{disabled:off||w.nA-1<k})),B1('Retirada',()=>act({type:'retreat'}),'gray'))
+   :h('div',{class:'cmd'},h('span',{},me2?'Estás siendo atacado':'Eres espectador en esta batalla'))));
+ drawDice();const fire=w.step==='fire',fall=w.step==='fall';Art.field(f[0],a[0],'#9a8c5e',w.nA,false,fire,fall?w.la:0);Art.field(f[1],d[0],'#8f9a63',w.nD,true,fire,fall?w.ld:0)}
+function act(a){if(!war||war.sent||!mine())return;clearTimeout(autoTimer);war.sent=true;send(a);if(war?.sent&&!anim)document.querySelectorAll('.cmd button').forEach(b=>b.disabled=true)}
 
 /* ---------- Ventanas ---------- */
 function modal(kind,...k){const m=$('#modal');m.hidden=false;m.dataset.k=kind;const g=kind==='gate';m.replaceChildren(h('div',{class:'box',role:'dialog'},...k,!g&&btn('Cerrar',closeModal,'plain')));m.onclick=e=>{if(e.target===m&&!g)closeModal()}}
@@ -156,10 +195,10 @@ function playerInfo(i){const p=state.players[i],n=Array.isArray(p.cards)?p.cards
  modal('player',h('h2',{},p.name),h('p',{},`${E.count(state,i)} de ${E.N} territorios, ${E.troopsOf(state,i)} tropas y ${n} cartas. Recibe ${E.income(state,i)} tropas por turno.`),state.teams&&h('p',{},`Pareja: ${state.players[(i+2)%4].name}`),
   mode!=='client'&&p.alive&&!(mode==='host'&&i===0)&&state.phase!=='over'?btn(p.bot?'Devolver a una persona':'Que juegue la máquina',()=>{p.bot=!p.bot;turnKey='';gate=false;closeModal();changed()}):null)}
 function continents(){const s=state;modal('cont',h('h2',{},'Continentes'),h('p',{},'Quien tiene un continente completo recibe tropas extra al empezar su turno.'),h('table',{},h('tr',{},h('th',{},'Continente'),h('th',{},'Va ganando'),h('th',{},'Bonus')),E.CONT.map(k=>{const L=E.byCont[k],c=s.players.map((_,p)=>L.filter(i=>s.owner[i]===p).length),m=Math.max(...c);return h('tr',{},h('td',{},MAP.continents[k].name),h('td',{},`${s.players[c.indexOf(m)].name} ${m}/${L.length}`),h('td',{},'+'+MAP.continents[k].bonus))})))}
-function rules(){modal('rules',h('h2',{},'¿Cómo jugar?'),h('ul',{},...[['Inicio','los territorios se reparten al azar. Con 2, 3 o 4 jugadores recibes 40, 35 o 30 tropas y colocas las que sobran.'],['Colocación','recibes 1 tropa por cada 3 territorios (mínimo 3), más el bonus de tus continentes y el cambio de cartas.'],['Ataque','elige un territorio con dos tropas o más, un vecino enemigo y cuántas tropas atacan. Son hasta 3 dados contra 2; el empate lo gana quien defiende.'],['Fortificación','mueve tropas una sola vez entre territorios tuyos conectados.'],['Cartas','una por turno si conquistaste algo. Los cambios dan 4, 6, 8, 10, 15, 20 y así hasta 60 tropas. Con cinco cartas es obligatorio.'],['Final','gana quien elimine a todos o tenga más territorios al acabarse los turnos.']].map(([a,b])=>h('li',{},h('b',{},a+': '),b))))}
+function rules(){modal('rules',h('h2',{},'¿Cómo jugar?'),h('ul',{},...[['Inicio','los territorios se reparten al azar. Con 2, 3 o 4 jugadores recibes 40, 35 o 30 tropas y colocas las que sobran.'],['Colocación','recibes 1 tropa por cada 3 territorios (mínimo 3), más el bonus de tus continentes y el cambio de cartas.'],['Ataque','toca un territorio tuyo con dos tropas o más y luego un vecino enemigo. Los dados se tiran solos; con «Parar auto-ataque» eliges atacar con 3, 2 o 1 dados.'],['Dados','se compara el mayor de cada uno y luego el segundo. El que gana pasa al centro y el otro pierde una tropa; el empate lo gana quien defiende.'],['Conquista','decides cuántas tropas pasan al territorio, mínimo una.'],['Fortificación','mueve tropas una sola vez entre territorios tuyos conectados.'],['Cartas','una por turno si conquistaste algo. Los cambios dan 4, 6, 8, 10, 15, 20 y así hasta 60 tropas. Con cinco cartas es obligatorio.'],['Final','gana quien elimine a todos o tenga más territorios al acabarse los turnos.']].map(([a,b])=>h('li',{},h('b',{},a+': '),b))))}
 function winner(){const r=E.ranking(state),w=state.winner.map(p=>state.players[p].name);modal('win',h('h2',{},!w.length?'Empate':w.length>1?`Ganaron ${w.join(' y ')}`:`Ganó ${w[0]}`),h('table',{},h('tr',{},h('th',{},'Jugador'),h('th',{},'Territorios'),h('th',{},'Tropas')),r.map(g=>h('tr',{},h('td',{},g.ps.map(p=>state.players[p].name).join(' y ')),h('td',{},g.n),h('td',{},g.a)))),btn('Volver al inicio',leave,'main'))}
 $('#menuBtn').onclick=()=>modal('menu',h('h2',{},'Partida'),btn('Continentes',continents),btn('Ver tablero completo',()=>{cam.z=0;cam.x=MAP.W/2;cam.y=(MAP.top+MAP.bot)/2;clampCam();closeModal()}),btn('¿Cómo jugar?',rules),btn(mode==='client'?'Salir de la partida':'Guardar y salir',leave,'red'));
-function leave(){scanning=false;clearTimeout(botTimer);clearTimeout(autoTimer);clearTimeout(warTimer);if(mode==='host')Net.bye(Object.keys(peers));else if(mode==='client')Net.post({cmd:'stop'});mode=null;state=null;lobby=null;hostPeer=null;peers={};sel=dst=null;war=null;gate=false;turnKey='';prev={turn:-1,phase:'',v:-1};closeModal();$('#side').hidden=$('#battle').hidden=true;fit();home()}
+function leave(){scanning=false;clearTimeout(botTimer);clearShow();if(mode==='host')Net.bye(Object.keys(peers));else if(mode==='client')Net.post({cmd:'stop'});mode=null;state=null;lobby=null;hostPeer=null;peers={};sel=dst=null;gate=false;turnKey='';prev={turn:-1,phase:'',v:-1};closeModal();$('#side').hidden=true;fit();home()}
 
 /* ---------- Pantallas de inicio ---------- */
 const show=(...k)=>{$('#screen').hidden=false;$('#screen').replaceChildren(h('div',{class:'box'},...k))};
@@ -168,7 +207,7 @@ const opts={map:'mundial',turns:10,clock:60,teams:false,...store.get('mesa2',{})
 const pickOpt=(t,k,list,f)=>h('label',{},t,h('select',{onchange:e=>{opts[k]=list[e.target.selectedIndex][0];store.set('mesa2',opts);f?.()}},list.map(([v,x])=>h('option',{selected:opts[k]===v},x))));
 const table=(n,f)=>[h('div',{class:'two'},pickOpt('Mapa','map',[['mundial','Mundial por países (117)'],['clasico','Clásico (42)'],['paises','Todos los países (199)']],f),pickOpt('Límite de turnos','turns',[[5,'5'],[10,'10'],[20,'20'],[0,'Conquista global']]),pickOpt('Tiempo por turno','clock',[[30,'30 segundos'],[40,'40 segundos'],[60,'60 segundos'],[120,'2 minutos'],[0,'Sin límite']]),
  n===4&&h('label',{class:'check'},h('input',{type:'checkbox',checked:opts.teams,onchange:e=>{opts.teams=e.target.checked;store.set('mesa2',opts)}}),'En parejas (1 y 3 contra 2 y 4)'))];
-function play(){$('#screen').hidden=true;setMap(state.map);$('#side').hidden=false;turnKey='';prev={turn:-1,phase:'',v:-1};changed();fit();if(MAP.dense&&innerWidth<=innerHeight)focus(T.findIndex(t=>t.c==='col'),cam.z*1.35);if(!MAP.classic)focus(state.owner.indexOf(mode==='local'?Math.max(0,state.players.findIndex(p=>!p.bot)):me))}
+function play(){$('#screen').hidden=true;setMap(state.map);$('#side').hidden=false;turnKey='';clearShow();prev={turn:-1,phase:'',v:-1};if(state.v===0)startDeal();changed();fit();if(MAP.dense&&innerWidth<=innerHeight)focus(T.findIndex(t=>t.c==='col'),cam.z*1.35);if(!MAP.classic)focus(state.owner.indexOf(mode==='local'?Math.max(0,state.players.findIndex(p=>!p.bot)):me))}
 // Instalación desde la web
 let installEv=null;const isWeb=/^https?:$/.test(location.protocol),installed=()=>navigator.standalone||matchMedia('(display-mode: standalone)').matches;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEv=e});
@@ -208,7 +247,7 @@ Net.on=e=>{
  if(e.ev==='connected'&&mode==='client'){hostPeer=e.peer;Net.send(e.peer,{t:'join',id:myId,name:store.get('name','Jugador')})}
  if(e.ev==='disconnected'){
   if(mode==='host'&&peers[e.peer]){const i=lobby.seats.findIndex(s=>s.id===peers[e.peer]);delete peers[e.peer];if(!lobby.started){if(i>0)lobby.seats.splice(i,1);sendLobby()}else if(i>0)toast(`${lobby.seats[i].name} se desconectó. Puede volver a entrar.`)}
-  if(mode==='client'){hostPeer=null;state=null;lobby=null;$('#side').hidden=$('#battle').hidden=true;war=null;clearTimeout(autoTimer);closeModal();fit();show(h('h2',{},'Se perdió la conexión'),h('p',{},'La partida sigue guardada en el celular que la creó. Vuelve a entrar para continuar.'),btn('Buscar de nuevo',search,'main'),back())}}
+  if(mode==='client'){hostPeer=null;state=null;lobby=null;$('#side').hidden=true;clearShow();closeModal();fit();show(h('h2',{},'Se perdió la conexión'),h('p',{},'La partida sigue guardada en el celular que la creó. Vuelve a entrar para continuar.'),btn('Buscar de nuevo',search,'main'),back())}}
  if(e.ev!=='message')return;let m;try{m=JSON.parse(e.data)}catch{return}if(!m||typeof m!=='object')return;
  if(mode==='host'&&lobby){
   if(m.t==='join'&&typeof m.id==='string'&&m.id!==lobby.seats[0].id){let i=lobby.seats.findIndex(s=>s.id===m.id);
@@ -218,8 +257,8 @@ Net.on=e=>{
  if(mode==='client'&&e.peer===hostPeer){
   if(m.t==='lobby'){lobby={seats:m.seats,bots:m.bots,started:false};drawLobby()}
   if(m.t==='bye'){Net.post({cmd:'stop'});return Net.on({ev:'disconnected',peer:e.peer})}
-  if(m.t==='full'){toast('La partida está llena o ya empezó');leave()}if(m.t==='err')toast(m.msg);
+  if(m.t==='full'){toast('La partida está llena o ya empezó');leave()}if(m.t==='err'){toast(m.msg);if(war)war.sent=false;if(state)refresh()}
   if(m.t==='state'){const first=!state;state=m.s;me=m.me;deadline=Date.now()+(+m.left||0);if(lobby)lobby.started=true;first?play():refresh()}}};
 // Botón «atrás» de Android: true si la app ya lo atendió.
 window.onBack=()=>{if(!$('#modal').hidden){if(!gate)closeModal();return true}if(state){$('#menuBtn').click();return true}if(mode||!$('#screen h1')){leave();return true}return false};
-addEventListener('resize',()=>{resize();if(state)drawBattle(false)});setMap('mundial');resize();home();render();
+addEventListener('resize',()=>{resize();if(state)drawBattle()});setMap('mundial');resize();home();render();
