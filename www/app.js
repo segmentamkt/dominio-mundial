@@ -219,6 +219,8 @@ const installBtn=()=>isWeb&&!installed()&&btn('Agregar a la pantalla de inicio',
  if(installEv){const e=installEv;installEv=null;return e.prompt()}
  const ios=/iPhone|iPad/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  modal(h('h2',{},'Agregar a la pantalla de inicio'),h('ul',{},...(ios?['Abre esta página en Safari.','Toca el botón Compartir.','Elige «Agregar a inicio» y confirma.']:['Abre esta página en Chrome.','Toca el menú de tres puntos.','Elige «Agregar a pantalla principal» o «Instalar app».']).map(t=>h('li',{},t))),h('p',{},'Ábrela una vez desde el ícono con internet. Después funciona sin conexión.'))});
+// Si llega una versión nueva y no hay partida ni formulario abiertos, se recarga para usarla.
+if(isWeb&&navigator.serviceWorker?.controller){let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!done&&!mode&&!state&&!lobby&&!document.querySelector('#screen input')){done=true;location.reload()}})}
 if(isWeb&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{if(installed()&&!store.get('offline')){store.set('offline',1);toast('Listo para jugar sin internet')}}).catch(e=>console.warn('sin modo offline',e));
 function home(){const s=store.get(SAVE);show(h('h1',{},'Dominio Mundial'),h('p',{},'Estrategia, tropas y dados: conquista el mundo.'),
  s&&btn(s.mode==='host'?'Continuar partida Bluetooth':'Continuar partida',()=>{mode=s.mode;state=s.state;me=0;if(mode==='host'){lobby={seats:s.seats||[],started:true};Net.post({cmd:'host',name:clean(state.players[0].name)})}play()},'main'),
