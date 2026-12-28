@@ -80,6 +80,8 @@ try:
     shot(B, '5-jugada'); shot(A, '5-jugada'); print(f'BLUETOOTH OK: jugada del invitado aceptada, {n} a {now}')
 finally:
     for d in (A, B):
-        shot(d, '9-final'); log = adb(d, 'logcat', '-d', t=120); open(f'{OUT}/{d}-logcat.txt', 'w').write(log)
-        f = [l for l in log.splitlines() if 'FATAL EXCEPTION' in l or ('chromium' in l and 'CONSOLE' in l)]; print(d, 'errores:', f[:10])
-        sh(sdk('adb'), '-s', d, 'emu', 'kill')
+        try:
+            shot(d, '9-final'); log = adb(d, 'logcat', '-d', t=60); open(f'{OUT}/{d}-logcat.txt', 'w').write(log)
+            f = [l for l in log.splitlines() if 'FATAL EXCEPTION' in l or ('chromium' in l and 'CONSOLE' in l)]; print(d, 'errores:', f[:10])
+        except subprocess.TimeoutExpired: print(d, 'EL EMULADOR NO RESPONDE', procs[d].poll())
+        procs[d].kill()

@@ -21,15 +21,15 @@ const col=p=>COLORS[state.players[p].color];
 function icon(k,c,px=64){const s=Art.sprite(k,c,px),v=h('canvas',{width:px*2,height:px*2});v.getContext('2d').drawImage(s,0,0);return v}
 
 /* ---------- Tablero ---------- */
-const cv=$('#map'),cx=cv.getContext('2d'),cam={x:0,y:0,z:1},view={l:0,t:0,r:0,b:0};let VW=0,VH=0,dirty=true,shown=[];
+const cv=$('#map'),cx=cv.getContext('2d'),cam={x:0,y:0,z:1},view={l:0,t:0,r:0,b:0};let VW=0,VH=0,dirty=true,shown=[],lay=null,settleT=null,dealt=-1;
 const geo={};
 function setMap(k){if(MAP===MAPS[k])return;E=Engines[k];MAP=MAPS[k];T=MAP.terr;
  const g=geo[k]??=(()=>({G:T.map(t=>({p:new Path2D(t.d),b:t.b})),byArea:T.map((_,i)=>i).sort((a,b)=>T[b].a-T[a].a),contP:Object.values(MAP.continents).filter(c=>c.d).map(c=>({...c,p:new Path2D(c.d)})),decor:new Path2D(MAP.decor)}))();
- ({G,byArea,contP,decor}=g);if(!g.art){g.art=Art.board(MAP,G,contP);for(const o in geo)if(o!==k)delete geo[o].art}art=g.art;fit()}
+ ({G,byArea,contP,decor}=g);art=g.art;lay=null;if(!art)setTimeout(()=>{if(MAP!==MAPS[k])return;art=g.art??=Art.board(MAP,G,contP);for(const o in geo)if(o!==k)delete geo[o].art;dirty=true},50);fit()} // el fondo se pinta después de mostrar los botones
 const CX=()=>(view.l+VW-view.r)/2,CY=()=>(view.t+VH-view.b)/2,aw=()=>Math.max(80,VW-view.l-view.r),ah=()=>Math.max(80,VH-view.t-view.b);
 const minZ=()=>Math.min(aw()/MAP.W,ah()/(MAP.bot-MAP.top));
 function insets(){view.l=view.t=view.r=view.b=0;if(!$('#side').hidden){if(innerWidth>innerHeight)view.l=$('#side').offsetWidth;else{view.t=$('#players').offsetHeight;view.b=Math.min($('#panel').offsetHeight,innerHeight*.3)}}}
-function resize(){const r=Math.min(devicePixelRatio||1,3);VW=innerWidth;VH=innerHeight;cv.width=VW*r;cv.height=VH*r;insets();fit()}
+function resize(){const r=Math.min(devicePixelRatio||1,2);lay=null;VW=innerWidth;VH=innerHeight;cv.width=VW*r;cv.height=VH*r;insets();fit()}
 function fit(){insets();cam.z=innerWidth>innerHeight||MAP.classic!==true&&state==null?minZ():Math.max(minZ(),ah()/(MAP.bot-MAP.top)*.8);if(!MAP.classic&&state)cam.z=Math.max(cam.z,ah()/(MAP.bot-MAP.top));cam.x=MAP.W/2;cam.y=(MAP.top+MAP.bot)/2;clampCam()}
 function clampCam(){cam.z=Math.max(minZ(),Math.min(MAP.classic?4:90,cam.z));const hw=aw()/2/cam.z,hh=ah()/2/cam.z,c=(v,lo,hi,k)=>lo+k>hi-k?(lo+hi)/2:Math.max(lo+k,Math.min(hi-k,v));cam.x=c(cam.x,0,MAP.W,hw);cam.y=c(cam.y,MAP.top,MAP.bot,hh);dirty=true}
 const sx=x=>(x-cam.x)*cam.z+CX(),sy=y=>(y-cam.y)*cam.z+CY();
@@ -39,11 +39,11 @@ function targets(){if(!state||sel==null||!mine())return new Set();if(state.phase
 function usable(){const s=state,o=new Set();if(mine()&&(s.phase==='attack'||s.phase==='fortify'))s.owner.forEach((p,i)=>{if(p===s.turn&&s.troops[i]>1&&T[i].adj.some(j=>s.phase==='attack'?!E.ally(s,s.owner[j],p):s.owner[j]===p))o.add(i)});return o}
 const DEAL=3400,hidden=i=>deal&&deal.rank[i]*DEAL/E.N>Date.now()-deal.t;
 function startDeal(){const o=T.map((_,i)=>i).sort(()=>Math.random()-.5),rank=[];o.forEach((i,k)=>rank[i]=k);deal={t:Date.now(),rank};Sound.play('reparto');setTimeout(()=>{deal=null;dirty=true;if(state)refresh()},DEAL+250)}
-function render(){requestAnimationFrame(render);if(deal)dirty=true;if(!dirty||anim)return;dirty=false;
- const r=cv.width/VW,z=cam.z,tg=targets(),dim=!!state&&mine()&&!deal&&(state.phase==='attack'||state.phase==='fortify'),lit=dim&&sel==null?usable():tg,W=MAP.W,top=MAP.top,H=MAP.bot-top;
- cx.setTransform(r,0,0,r,0,0);cx.fillStyle=cx.createPattern(tan??=Art.rough(256,[184,148,88],60,5),'repeat');cx.fillRect(0,0,VW,VH);cx.fillStyle='rgba(120,72,10,.38)';cx.fillRect(0,0,VW,VH);
- const world=()=>cx.setTransform(r*z,0,0,r*z,r*(CX()-cam.x*z),r*(CY()-cam.y*z));world();cx.imageSmoothingQuality='high';cx.drawImage(art.bg,0,top,W,H);cx.lineJoin='round';
- const L=cam.x-(CX())/z,R=L+VW/z,U=cam.y-CY()/z,D=U+VH/z,vis=i=>{const b=G[i].b;return b[2]>L&&b[0]<R&&b[3]>U&&b[1]<D};
+// El terreno se dibuja en un lienzo más grande que la pantalla. Al mover el mapa solo se desliza esa imagen; se rehace si cambia la partida, se sale del borde o termina un acercamiento.
+function terrain(cx,r,z,ox,oy,w,h,tg,dim,lit){const W=MAP.W,top=MAP.top,H=MAP.bot-top;
+ cx.setTransform(r,0,0,r,0,0);cx.fillStyle=cx.createPattern(tan??=Art.rough(256,[184,148,88],60,5),'repeat');cx.fillRect(0,0,w,h);cx.fillStyle='rgba(120,72,10,.38)';cx.fillRect(0,0,w,h);
+ cx.setTransform(r*z,0,0,r*z,r*ox,r*oy);cx.imageSmoothingQuality='high';cx.drawImage(art.bg,0,top,W,H);cx.lineJoin='round';
+ const L=-ox/z,R=(w-ox)/z,U=-oy/z,D=(h-oy)/z,vis=i=>{const b=G[i].b;return b[2]>L&&b[0]<R&&b[3]>U&&b[1]<D};
  // rutas por mar: curva punteada con su sombra
  const sea=new Path2D(),arc=(a,b,c,d)=>{const k=Math.hypot(c-a,d-b)*.12,m=Math.hypot(c-a,d-b)||1;sea.moveTo(a,b);sea.quadraticCurveTo((a+c)/2+(d-b)/m*k,(b+d)/2-(c-a)/m*k,c,d)};for(const[,,a,b,c,d]of MAP.sea){arc(a,b,c,d);if(c<0||c>W){const w=c<0?W:-W;arc(a+w,b,c+w,d)}}
  cx.setLineDash([7/z,4.5/z]);cx.strokeStyle='rgba(0,0,0,.3)';cx.lineWidth=3.4/z;cx.translate(1.5/z,2.5/z);cx.stroke(sea);cx.translate(-1.5/z,-2.5/z);cx.strokeStyle='#120c04';cx.lineWidth=1.7/z;cx.stroke(sea);cx.setLineDash([]);
@@ -52,7 +52,15 @@ function render(){requestAnimationFrame(render);if(deal)dirty=true;if(!dirty||an
  cx.drawImage(art.sh,0,top,W,H);
  for(const i of byArea)if(vis(i)){const p=G[i].p;cx.fillStyle=hp;cx.fill(p,'evenodd');if(dim&&i!==sel&&!lit.has(i)){cx.fillStyle='rgba(24,16,4,.52)';cx.fill(p,'evenodd')}cx.strokeStyle='rgba(22,15,6,.9)';cx.lineWidth=1.2/z;cx.stroke(p)}
  cx.globalAlpha=1;const cw=Math.max(2.4,Math.min(5.5,z*10));for(const c of contP){cx.strokeStyle='rgba(12,7,2,.8)';cx.lineWidth=(cw+2)/z;cx.stroke(c.p);cx.strokeStyle=c.color;cx.lineWidth=cw/z;cx.stroke(c.p);cx.strokeStyle='rgba(255,255,255,.38)';cx.lineWidth=cw*.28/z;cx.stroke(c.p)}
- cx.strokeStyle='#fff';cx.lineWidth=2.4/z;for(const i of tg)if(vis(i))cx.stroke(G[i].p);if(sel!=null&&state){cx.strokeStyle='#fff7a8';cx.lineWidth=4/z;cx.stroke(G[sel].p)}
+ cx.strokeStyle='#fff';cx.lineWidth=2.4/z;for(const i of tg)if(vis(i))cx.stroke(G[i].p);if(sel!=null&&state){cx.strokeStyle='#fff7a8';cx.lineWidth=4/z;cx.stroke(G[sel].p)}}
+function render(){requestAnimationFrame(render);if(deal){const k=Math.floor((Date.now()-deal.t)/140);if(k!==dealt){dealt=k;dirty=true}}if(!dirty||anim||!art)return;dirty=false;
+ const r=cv.width/VW,z=cam.z,now=performance.now(),tg=targets(),dim=!!state&&mine()&&!deal&&(state.phase==='attack'||state.phase==='fortify'),lit=dim&&sel==null?usable():tg;
+ const sig=[MAP.id,state?.owner.join(''),deal?dealt:'',dim,sel,[...lit]].join('/'),ox=CX()-cam.x*z,oy=CY()-cam.y*z,mx=Math.round(VW/4),my=Math.round(VH/4),w=VW+2*mx,h=VH+2*my;
+ const place=()=>{const k=z/lay.z;return[ox-lay.ox*k,oy-lay.oy*k,w*k,h*k]};let b=lay&&place();const out=b&&(b[0]>.5||b[1]>.5||b[0]+b[2]<VW-.5||b[1]+b[3]<VH-.5),zoomed=lay&&lay.z!==z,calm=now-(lay?.zt??0)>130;
+ if(!lay||lay.sig!==sig||(out||zoomed&&(lay.settle||z/lay.z>1.8))&&calm){const c=lay?.c||document.createElement('canvas');if(!lay){c.width=w*r;c.height=h*r}lay={c,sig,z,ox:ox+mx,oy:oy+my,zt:now};terrain(c.getContext('2d'),r,z,lay.ox,lay.oy,w,h,tg,dim,lit);b=place()}
+ else if(out||zoomed){clearTimeout(settleT);settleT=setTimeout(()=>{if(lay)lay.settle=true;dirty=true},140)}
+ cx.setTransform(r,0,0,r,0,0);cx.globalAlpha=1;if(b[0]>.5||b[1]>.5||b[0]+b[2]<VW-.5||b[1]+b[3]<VH-.5){cx.fillStyle='#8f6f3c';cx.fillRect(0,0,VW,VH);cx.drawImage(art.bg,ox,oy+MAP.top*z,MAP.W*z,(MAP.bot-MAP.top)*z)}
+ cx.drawImage(lay.c,Math.round(b[0]*r)/r,Math.round(b[1]*r)/r,b[2],b[3]);
  cx.setTransform(r,0,0,r,0,0);shown=[];cx.textAlign='center';cx.textBaseline='middle';
  for(const c of contP){const x=sx(c.at[0]),y=sy(c.at[1]),k=Math.max(.75,Math.min(1.25,z*2.6)),w=42*k,q=30*k;cx.fillStyle='rgba(35,25,12,.82)';cx.strokeStyle=c.color;cx.lineWidth=2;cx.beginPath();cx.roundRect(x-w/2,y-q/2,w,q,4);cx.fill();cx.stroke();cx.fillStyle='#fff';cx.font=`700 ${10*k}px system-ui,sans-serif`;cx.fillText('Bonus',x,y-7*k);cx.font=`800 ${13*k}px system-ui,sans-serif`;cx.fillText('+'+c.bonus,x,y+6*k)}
  if(!state)return;MAP.classic?soldiers(z,tg,false,r):badges(z,tg,false,r)}
