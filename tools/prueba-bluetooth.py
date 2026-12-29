@@ -70,10 +70,6 @@ def enlace(): # sin instalar nada: el navegador de prueba de Android abre el enl
 MODO, WEB = os.environ.get('MODO') or 'bluetooth', 'https://dominio-mundial.vercel.app/'
 try:
     enlace() if MODO == 'enlace' else bluetooth()
-    # turno de 2 minutos: leer la pantalla en este Android puede tardar más de 30 s
-    for _ in range(2): adb(A, 'shell', 'input', 'swipe', '500', '1500', '500', '900', '300')
-    b = max((b for x, b in nodes(A) if 'Tiempo por turno' in x), key=lambda b: b[3]); adb(A, 'shell', 'input', 'tap', str((b[0] + b[2]) // 2), str(b[3] - 60 if b[3] - b[1] > 120 else (b[1] + b[3]) // 2 + 94))
-    wait(A, '2 minutos', tap=True)
     for _ in range(3): adb(A, 'shell', 'input', 'swipe', '500', '1700', '500', '500', '300')
     end = time.time() + 40
     while True: # «Empezar» exacto
