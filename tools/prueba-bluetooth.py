@@ -78,15 +78,19 @@ try:
         if time.time() > end: raise RuntimeError('no está Empezar')
         time.sleep(1)
     time.sleep(4); shot(A, '3-tablero'); shot(B, '3-tablero')
-    def left(): # solo vale durante la colocación inicial: si se acaba el tiempo, el turno cambia y no cuenta como jugada
+    def left(): # solo vale durante la colocación inicial y en el turno del invitado
         t = ' '.join(x for x, _ in nodes(B)); m = re.search(r'Te quedan (\d+)', t)
         return int(m[1]) if m and 'Colocación' in t else None
-    end = time.time() + 330; n = None
-    while not n and time.time() < end: n = left()
-    # leer la pantalla tarda hasta 20 s en este Android: se toca todo de una vez y se lee una sola vez, dentro del mismo turno
-    spots = [(x, y) for y in range(850, 1650, 160) for x in (300, 480, 640, 800)]
-    adb(B, 'shell', '; '.join(f'input tap {x} {y}' for x, y in spots)); now = left()
-    if not n or not now or not n - len(spots) <= now < n: shot(B, '5-fallo'); raise RuntimeError(f'la jugada del invitado no se confirmó en su turno: {n} {now}')
+    # las tropas del invitado solo bajan cuando el otro celular acepta su jugada
+    # pocos toques y espaciados: este Android no tiene tarjeta gráfica
+    spots = [(x, y) for y in range(850, 1650, 160) for x in (300, 480, 640, 800)]; end = time.time() + 400; k = 0
+    while True:
+        n = left(); print('tropas del invitado', n, flush=True)
+        if n:
+            for x, y in [spots[(k * 7 + q * 3) % 20] for q in range(5)]: adb(B, 'shell', 'input', 'tap', str(x), str(y)); time.sleep(.7)
+            k += 1; time.sleep(2); now = left(); print('después de tocar', now, flush=True)
+            if now and n - 5 <= now < n: break
+        if time.time() > end: shot(B, '5-fallo'); raise RuntimeError('la jugada del invitado no se confirmó')
     shot(B, '5-jugada'); shot(A, '5-jugada'); print(f'{MODO.upper()} OK: jugada del invitado aceptada, {n} a {now}')
 finally:
     for d in (A, B):
