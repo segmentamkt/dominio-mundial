@@ -36,7 +36,7 @@ def wait(d, text, t=60, tap=False):
         if any("isn't responding" in s for s, _ in last): adb(d, 'shell', 'input', 'keyevent', 'KEYCODE_ENTER')
         time.sleep(1)
     print('EN PANTALLA', d, [s for s, _ in last if s.strip()]); raise RuntimeError(f'{d}: no apareció «{text}»')
-try:
+def bluetooth():
     for d in (A, B):
         adb(d, 'shell', 'cmd', 'bluetooth_manager', 'enable'); print(sh(sdk('adb'), '-s', d, 'install', '-r', APK, t=180).stdout)
         for p in ('SCAN', 'CONNECT', 'ADVERTISE'): adb(d, 'shell', 'pm', 'grant', PKG, f'android.permission.BLUETOOTH_{p}')
@@ -57,9 +57,23 @@ try:
     link(); wait(B, 'Jugador te invitó a jugar', 60); adb(B, 'shell', 'am', 'force-stop', PKG); time.sleep(2)
     link(); wait(B, 'Jugador te invitó a jugar', 90); shot(B, '2-invitado'); wait(B, 'Buscar partidas', tap=True)
     wait(B, 'Estás en la partida', 60); shot(A, '2-sala'); shot(B, '2-sala')
+def enlace(): # sin instalar nada: el navegador de prueba de Android abre el enlace oficial
+    web = lambda d, u: adb(d, 'shell', f"am start -a android.intent.action.VIEW -n org.chromium.webview_shell/.WebViewBrowserActivity -d '{u}'")
+    for d in (A, B): adb(d, 'logcat', '-c')
+    print(web(A, WEB)); wait(A, 'Crear partida con amigos', 120); shot(A, '1-inicio')
+    wait(A, 'Crear partida con amigos', tap=True); wait(A, 'Abrir partida', tap=True); wait(A, 'Enviar enlace'); shot(A, '2-invitar')
+    clave = next((m[1] for x, _ in nodes(A) if (m := re.search(r'\b([A-HJKMNP-Z2-9]{5})\s*$', x.strip()))), None); print('clave de la partida', clave)
+    if not clave: raise RuntimeError('no se ve la clave de la partida')
+    web(B, f'{WEB}#partida=Jugador.{clave}'); wait(B, 'Jugador te invitó a jugar', 120); shot(B, '2-invitado')
+    wait(B, 'Entrar a la partida', tap=True); wait(B, 'Estás en la partida', 60)
+    wait(A, 'Cerrar', tap=True); wait(A, 'Jugador 2', 30); shot(A, '2-sala'); shot(B, '2-sala')
+MODO, WEB = os.environ.get('MODO') or 'bluetooth', 'https://dominio-mundial.vercel.app/'
+try:
+    enlace() if MODO == 'enlace' else bluetooth()
     # turno de 2 minutos: leer la pantalla en este Android puede tardar más de 30 s
     for _ in range(2): adb(A, 'shell', 'input', 'swipe', '500', '1500', '500', '900', '300')
-    wait(A, '60 segundos', tap=True); wait(A, '2 minutos', tap=True)
+    b = max((b for x, b in nodes(A) if 'Tiempo por turno' in x), key=lambda b: b[3]); adb(A, 'shell', 'input', 'tap', str((b[0] + b[2]) // 2), str(b[3] - 60 if b[3] - b[1] > 120 else (b[1] + b[3]) // 2 + 94))
+    wait(A, '2 minutos', tap=True)
     for _ in range(3): adb(A, 'shell', 'input', 'swipe', '500', '1700', '500', '500', '300')
     end = time.time() + 40
     while True: # «Empezar» exacto
@@ -77,7 +91,7 @@ try:
     spots = [(x, y) for y in range(850, 1650, 160) for x in (300, 480, 640, 800)]
     adb(B, 'shell', '; '.join(f'input tap {x} {y}' for x, y in spots)); now = left()
     if not n or not now or not n - len(spots) <= now < n: shot(B, '5-fallo'); raise RuntimeError(f'la jugada del invitado no se confirmó en su turno: {n} {now}')
-    shot(B, '5-jugada'); shot(A, '5-jugada'); print(f'BLUETOOTH OK: jugada del invitado aceptada, {n} a {now}')
+    shot(B, '5-jugada'); shot(A, '5-jugada'); print(f'{MODO.upper()} OK: jugada del invitado aceptada, {n} a {now}')
 finally:
     for d in (A, B):
         try:
