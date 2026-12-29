@@ -2,6 +2,15 @@ name: Probar Bluetooth
 on: { workflow_run: { workflows: ['Crear app'], types: [completed] }, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
+  prueba-aviso:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node tools/prueba-aviso.mjs
   prueba-bluetooth:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
